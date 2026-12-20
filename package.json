@@ -1,6 +1,6 @@
 {
-  "name": "w-converhp",
-  "version": "2.1.83",
+  "name": "w-conver-hapi",
+  "version": "2.1.84",
   "description": "Hapi伺服端與前端(瀏覽器或Node.js)之間的資料控制與傳輸器",
   "main": "dist/w-converhp-server.umd.js",
   "dependencies": {
@@ -19,7 +19,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/yuda-lyu/w-converhp.git"
+    "url": "git+https://github.com/yuda-lyu/w-conver-hapi.git"
   },
   "keywords": [
     "package",

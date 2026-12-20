@@ -322,7 +322,7 @@ describe('api-consoleNoValues', function() {
                 cp.stop()
             }
             noLeak(cp.recs, ['CANARY-EVL'], 'C07-default')
-            assert.strict.deepEqual(cp.recs.map((v) => v.args), [['[wsemi w-converhp-client] listener threw', { errType: 'Error' }]], textOf(cp.recs))
+            assert.strict.deepEqual(cp.recs.map((v) => v.args), [['[wsemi w-conver-hapi-client] listener threw', { errType: 'Error' }]], textOf(cp.recs))
 
             //funLog
             let got = []
@@ -338,7 +338,7 @@ describe('api-consoleNoValues', function() {
                 cp2.stop()
             }
             assert.strict.deepEqual(cp2.recs.length, 0, `funLog 為函數時 console 須零輸出: ${textOf(cp2.recs)}`)
-            assert.strict.deepEqual(got, [{ label: '[wsemi w-converhp-client] listener threw', safe: { errType: 'Error' } }])
+            assert.strict.deepEqual(got, [{ label: '[wsemi w-conver-hapi-client] listener threw', safe: { errType: 'Error' } }])
         })
 
         it('R27 中止後診斷不輸出: onTrace 於 retry 事件內中止(其後緊接 retry 提示), 該提示不得輸出(console 與 funLog 皆是)', async function() {
@@ -741,7 +741,7 @@ describe('api-consoleNoValues', function() {
                     await wo.stop()
                 }
             }
-            let ks = cp.recs.filter((v) => v.args[0] === '[wsemi w-converhp] listener threw')
+            let ks = cp.recs.filter((v) => v.args[0] === '[wsemi w-conver-hapi] listener threw')
             assert.strict.deepEqual(ks.length, 1, textOf(cp.recs))
             assert.strict.deepEqual(ks[0].ch, 'error')
             assert.strict.deepEqual(ks[0].args.slice(1), [{ errType: 'Error' }])
@@ -763,7 +763,7 @@ describe('api-consoleNoValues', function() {
                 }
             }
             assert.strict.deepEqual(cp2.recs.length, 0, `funLog 為函數時 console 須零輸出: ${textOf(cp2.recs)}`)
-            let g = got.find((v) => v.label === '[wsemi w-converhp] listener threw')
+            let g = got.find((v) => v.label === '[wsemi w-conver-hapi] listener threw')
             assert.strict.deepEqual(g !== undefined, true, JSON.stringify(got.map((v) => v.label)))
             assert.strict.deepEqual(g.safe, { errType: 'Error' })
             assert.strict.deepEqual(g.detail.event, 'execute')

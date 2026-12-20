@@ -15,7 +15,7 @@ let { HOST, projRoot, launchBrowser, buildClientBundle, writePage, startServer }
  * e2e: 瀏覽器端之前端中止(opt.signal; 規則帳本 R27)
  *
  * 真實 user path(技能 §2.3; 本套件於瀏覽器端無 UI, 呼叫端是應用程式碼, 定位見 test/tools/e2e-setup.mjs 檔頭):
- *   ①開啟載入 w-converhp client(自現行 src 打包)之頁面
+ *   ①開啟載入 w-conver-hapi client(自現行 src 打包)之頁面
  *   ②應用端建立 AbortController, 呼叫 execute / upload / download 並以第 4 參數(download 為第 3 參數)之 opt.signal 交出其 signal
  *   ③於某一階段(伺服端處理中、接收中、切片之間、取 token 中、交給下載管理器前後)呼叫 abort()
  *   ④觀察: 公開 promise 以 signal.reason 拒絕; 自 abort() 被呼叫(含其同步期間)起不再有 error 事件、cbProgress、getToken、重試訊息

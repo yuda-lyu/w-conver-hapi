@@ -337,7 +337,7 @@ R12 自第九輪起宣稱 upload 兩站點以 `api-noListener` 保護,而該檔�
 
 **E37 上游改了下游會繼承之行為:以 resolve hook 在下游預驗,下游測試以「版號 + 觀察行為」雙條件標 pending** —— 第十二輪之後續(w-serv-hapi,2026-10-13)
 
-本套件第十二輪之上傳閘門與 verifyConn 收緊由 w-serv-hapi 原樣轉傳而繼承,但其 node_modules 為已發布之 2.1.6,本 repo 之版號在發布前也仍是 2.1.6 —— 下游之測試無法單憑版號區分新舊。作法:①下游以 `node --import <register.mjs>`(內以 `module.register` 掛 resolve hook,把 `'w-converhp/...'` 解析到本 repo)預驗繼承之行為,不動其 node_modules,mocha 用 `--no-parallel`;②下游測試於「安裝版號等於已知缺陷之版號」且「觀察到舊行為」時 `this.skip()`,升版後自動成為正式斷言,版號已更新而仍為舊行為即失敗 —— 只看行為會把日後之回歸吞成 pending,只看版號則升版前無法預驗。③對舊版跑對照組要設上限:2.1.6 之伺服器無 upload 監聽時,官方 client 之 upload() 不會結束(實測逾 2 分鐘而中止)。
+本套件第十二輪之上傳閘門與 verifyConn 收緊由 w-serv-hapi 原樣轉傳而繼承,但其 node_modules 為已發布之 2.1.6,本 repo 之版號在發布前也仍是 2.1.6 —— 下游之測試無法單憑版號區分新舊。作法:①下游以 `node --import <register.mjs>`(內以 `module.register` 掛 resolve hook,把 `'w-conver-hapi/...'` 解析到本 repo)預驗繼承之行為,不動其 node_modules,mocha 用 `--no-parallel`;②下游測試於「安裝版號等於已知缺陷之版號」且「觀察到舊行為」時 `this.skip()`,升版後自動成為正式斷言,版號已更新而仍為舊行為即失敗 —— 只看行為會把日後之回歸吞成 pending,只看版號則升版前無法預驗。③對舊版跑對照組要設上限:2.1.6 之伺服器無 upload 監聽時,官方 client 之 upload() 不會結束(實測逾 2 分鐘而中止)。
 
 **E29 「帳本以它為錨」不能當成保留一個檔案的理由 —— 那是循環論證**
 

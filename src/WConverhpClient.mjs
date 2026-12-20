@@ -411,7 +411,7 @@ function WConverhpClient(opt) {
     //client之事件僅error且不帶pm, 故無funSettle; 其error監聽器出錯者由wsemi之通報路徑走console.error留痕(只輸出安全摘要; 帶 optDiag 使其與本套件之診斷輸出同受 opt.logDetail 與 opt.funLog 控制), 不再重發避免遞迴
     let evEmit = (name, ...args) => {
         return evEmitBase(ev, name, args, {
-            tag: 'w-converhp-client',
+            tag: 'w-conver-hapi-client',
             ...optDiag,
         })
     }

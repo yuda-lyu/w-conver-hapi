@@ -1,12 +1,12 @@
-# w-converhp
+# w-conver-hapi
 An operator for hapi in nodejs and browser.
 
 ![language](https://img.shields.io/badge/language-JavaScript-orange.svg) 
-[![npm version](http://img.shields.io/npm/v/w-converhp.svg?style=flat)](https://npmjs.org/package/w-converhp) 
-[![license](https://img.shields.io/npm/l/w-converhp.svg?style=flat)](https://npmjs.org/package/w-converhp) 
-[![npm download](https://img.shields.io/npm/dt/w-converhp.svg)](https://npmjs.org/package/w-converhp) 
-[![npm download](https://img.shields.io/npm/dm/w-converhp.svg)](https://npmjs.org/package/w-converhp)
-[![jsdelivr download](https://img.shields.io/jsdelivr/npm/hm/w-converhp.svg)](https://www.jsdelivr.com/package/npm/w-converhp)
+[![npm version](http://img.shields.io/npm/v/w-conver-hapi.svg?style=flat)](https://npmjs.org/package/w-conver-hapi) 
+[![license](https://img.shields.io/npm/l/w-conver-hapi.svg?style=flat)](https://npmjs.org/package/w-conver-hapi) 
+[![npm download](https://img.shields.io/npm/dt/w-conver-hapi.svg)](https://npmjs.org/package/w-conver-hapi) 
+[![npm download](https://img.shields.io/npm/dm/w-conver-hapi.svg)](https://npmjs.org/package/w-conver-hapi)
+[![jsdelivr download](https://img.shields.io/jsdelivr/npm/hm/w-conver-hapi.svg)](https://www.jsdelivr.com/package/npm/w-conver-hapi)
 
 ## 定位
 Hapi伺服端與前端(瀏覽器或Node.js)之間的資料控制與傳輸器
@@ -15,7 +15,7 @@ Hapi伺服端與前端(瀏覽器或Node.js)之間的資料控制與傳輸器
 - 適用:瀏覽器或Node.js前端以HTTP呼叫Node.js伺服端函數並取得結果(含二進位資料)
 - 適用:大檔切片上傳與串流下載(上傳與Node.js下載可回報進度;瀏覽器下載預設交由瀏覽器下載管理器,不回報)
 - 適用:以`verifyConn`對每次API請求驗證權杖(靜態檔案不經此函數)
-- 不適用:需要伺服端主動推播或長連線,請用`w-converws`或`w-conversi`
+- 不適用:需要伺服端主動推播或長連線,請用`w-conver-ws`或`w-conver-socketio`
 - 不適用:只需把伺服端函數映射到前端呼叫,可用`w-comor-hapi`;需要前後端資料同步請用`w-serv-webdata`或`w-serv-hapi`
 
 ## API 一覽
@@ -29,19 +29,19 @@ Hapi伺服端與前端(瀏覽器或Node.js)之間的資料控制與傳輸器
 <!-- wpt:api:end -->
 
 ## Parts
-`w-converhp` includes 2 parts: 
-* `w-converhp-server`: for nodejs server
-* `w-converhp-client`: for nodejs and browser client
+`w-conver-hapi` includes 2 parts: 
+* `w-conver-hapi-server`: for nodejs server
+* `w-conver-hapi-client`: for nodejs and browser client
 
 ## Installation
 
 ### Using npm(ES6 module):
 ```alias
-npm i w-converhp
+npm i w-conver-hapi
 ```
 
-#### Example for w-converhp-server in nodejs:
-> **Link:** [[dev source code](https://github.com/yuda-lyu/w-converhp/blob/master/srv.mjs)]
+#### Example for w-conver-hapi-server in nodejs:
+> **Link:** [[dev source code](https://github.com/yuda-lyu/w-conver-hapi/blob/master/srv.mjs)]
 ```alias
 import fs from 'fs'
 import _ from 'lodash-es'
@@ -180,8 +180,8 @@ setTimeout(() => {
 
 ```
 
-#### Example for w-converhp-client in nodejs:
-> **Link:** [[dev source code](https://github.com/yuda-lyu/w-converhp/blob/master/scla.mjs)]
+#### Example for w-conver-hapi-client in nodejs:
+> **Link:** [[dev source code](https://github.com/yuda-lyu/w-conver-hapi/blob/master/scla.mjs)]
 ```alias
 import WConverhpClient from './src/WConverhpClient.mjs'
 
@@ -235,13 +235,13 @@ downloadLargeFile()
 
 ### In a browser(UMD module):
 
-Add script for w-converhp-client.
+Add script for w-conver-hapi-client.
 ```alias
-<script src="https://yuda-lyu.github.io/w-converhp/dist/w-converhp-client.umd.js"></script>
+<script src="https://yuda-lyu.github.io/w-conver-hapi/dist/w-converhp-client.umd.js"></script>
 ```
 
-#### Example for w-converhp-client in browser:
-> **Link:** [[dev source code](https://github.com/yuda-lyu/w-converhp/blob/master/web.html)]
+#### Example for w-conver-hapi-client in browser:
+> **Link:** [[dev source code](https://github.com/yuda-lyu/w-conver-hapi/blob/master/web.html)]
 ```alias
 
 let opt = {
@@ -373,8 +373,8 @@ function uploadLargeFile(){
 伺服端與Node.js用戶端寫在同一支程式(取自`srv.mjs`與`scla.mjs`之精簡):
 
 ```alias
-import WConverhpServer from 'w-converhp/src/WConverhpServer.mjs'
-import WConverhpClient from 'w-converhp/src/WConverhpClient.mjs'
+import WConverhpServer from 'w-conver-hapi/src/WConverhpServer.mjs'
+import WConverhpClient from 'w-conver-hapi/src/WConverhpClient.mjs'
 
 //伺服端
 let wos = new WConverhpServer({
@@ -440,4 +440,4 @@ await wpw.ensureChromium()
 * The environment variables `PWDEBUG` (inspector values) and `SELENIUM_REMOTE_URL` are not supported by w-playwright (they would bypass the guard).
 
 ## Documentation
-To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-converhp/WConverhpServer.html).
+To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-conver-hapi/WConverhpServer.html).

@@ -2,7 +2,7 @@
  * e2e 共用層 (不帶 .test. 中綴, 避免被 runner 當測試檔抓取)
  *
  * 本專案之 e2e 定位說明(技能[role-coder-for-test-e2e] §0 勘查結果):
- *   w-converhp 於瀏覽器端**沒有 UI**, 它是傳輸函式庫, 對外只有 execute / upload / download 三個 JS API。
+ *   w-conver-hapi 於瀏覽器端**沒有 UI**, 它是傳輸函式庫, 對外只有 execute / upload / download 三個 JS API。
  *   故技能中「標準圖 / 紅框 / pixel baseline / 操作手冊用圖」(§7)、「截圖穩定性 / 假時鐘 / 遮罩」(§8)、
  *   「真鍵盤滑鼠 act」(§4)、「多語覆蓋」(§2.1 第4維) 皆不適用, 只採通用原則:
  *   §2.1 第1/3/5/6 維、§5 assert 走使用者觀察、§6 每 case fresh browser、§9 lifecycle 對稱性、§9.3 端點常數。
@@ -40,7 +40,7 @@ let fdTmpProc = path.resolve(fdTmp, `e2e-${process.pid}`)
 let HOST = '127.0.0.1'
 
 //nameBundle, 打包後之 UMD 檔名與其 window 全域名
-let nameBundle = 'w-converhp-client-e2e'
+let nameBundle = 'w-conver-hapi-client-e2e'
 
 
 /**

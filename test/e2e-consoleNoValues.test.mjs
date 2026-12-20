@@ -17,7 +17,7 @@ let { startFakeApi } = wFakeApi
  * act 為頁內呼叫公開 API(wo.execute), assert 為使用者在 DevTools 實際看到之 console 與 promise 結局; 無標準圖(契約 C6–C9、C13 不適用)。
  *
  * 真實 user path(每案相同骨架):
- *   ①開啟載入 w-converhp client 之頁面(由 startServer 供應, 與 API 不同源)
+ *   ①開啟載入 w-conver-hapi client 之頁面(由 startServer 供應, 與 API 不同源)
  *   ②於頁面以選項建構 client 並呼叫 wo.execute(後端為假後端, 依案回形狀不合之封包、或指向無人監聽之埠)
  *   ③觀察 promise 結局(reject 值與以往相同)
  *   ④觀察瀏覽器 console 實際收到之訊息(collectConsole: type、text、各引數之 jsonValue)
@@ -251,10 +251,10 @@ window.tFunLog = async (urlOk, urlClosed) => {
         let cons = await con.settle()
 
         assert.strict.deepEqual(r, { state: 'reject', msg: 'CANARY-SERVER-ERR' }) //呼叫端仍收到伺服器之原值(R17 之依設計)
-        let es = cons.filter((v) => Array.isArray(v.args) && v.args[0] === '[wsemi w-converhp-client] listener threw')
+        let es = cons.filter((v) => Array.isArray(v.args) && v.args[0] === '[wsemi w-conver-hapi-client] listener threw')
         assert.strict.deepEqual(es.length, 1, JSON.stringify(cons))
         assert.strict.deepEqual(es[0].type, 'error')
-        assert.strict.deepEqual(es[0].args, ['[wsemi w-converhp-client] listener threw', { errType: 'Error' }])
+        assert.strict.deepEqual(es[0].args, ['[wsemi w-conver-hapi-client] listener threw', { errType: 'Error' }])
         noLeak(es, ['CANARY-EVL'])
     })
 
@@ -266,7 +266,7 @@ window.tFunLog = async (urlOk, urlClosed) => {
         let cons = await con.settle()
 
         assert.strict.deepEqual(r.r, { state: 'reject', msg: 'CANARY-SERVER-ERR' })
-        assert.strict.deepEqual(r.got, [{ label: '[wsemi w-converhp-client] listener threw', safe: { errType: 'Error' } }])
+        assert.strict.deepEqual(r.got, [{ label: '[wsemi w-conver-hapi-client] listener threw', safe: { errType: 'Error' } }])
         //本套件與 wsemi 之輸出(console.log 與 wsemi 之 console.error)皆為 0; 瀏覽器自身之 type 為 error 之訊息(失敗請求等)不計
         let own = cons.filter((v) => v.type === 'log' || (Array.isArray(v.args) && typeof v.args[0] === 'string' && v.args[0].startsWith('[wsemi')))
         assert.strict.deepEqual(own.length, 0, JSON.stringify(cons))

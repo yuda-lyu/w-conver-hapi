@@ -15,7 +15,7 @@ let { HOST, projRoot, launchBrowser, buildClientBundle, writePage, startServer }
  * e2e: 瀏覽器端 upload (切片上傳)
  *
  * 真實 user path (技能 §2.3):
- *   ①開啟載入 w-converhp client 之頁面
+ *   ①開啟載入 w-conver-hapi client 之頁面
  *   ②使用者取得 File(此處以 File 建構子造出, 等同 <input type=file> 選檔之結果)
  *   ③呼叫 wo.upload(filename, file, cbProgress)
  *   ④觀察進度序列

@@ -15,7 +15,7 @@ let { HOST, projRoot, launchBrowser, buildClientBundle, writePage, startServer }
  * e2e: 瀏覽器端 execute
  *
  * 真實 user path (技能 §2.3; 本套件瀏覽器端無 UI, 使用者的動作即為呼叫 JS API):
- *   ①開啟載入 w-converhp client 之頁面
+ *   ①開啟載入 w-conver-hapi client 之頁面
  *   ②於頁面呼叫 wo.execute(func, input, cbProgress)
  *   ③觀察 promise resolve 之回傳值 / reject 之錯誤訊息
  *   ④觀察 cbProgress 收到的進度序列

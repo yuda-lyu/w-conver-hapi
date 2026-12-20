@@ -16,7 +16,7 @@ let { HOST, projRoot, launchBrowser, buildClientBundle, writePage, startServer }
  * e2e: 瀏覽器端 download
  *
  * 真實 user path (技能 §2.3):
- *   ①開啟載入 w-converhp client 之頁面
+ *   ①開啟載入 w-conver-hapi client 之頁面
  *   ②呼叫 wo.download(fileId, cbProgress, opt)
  *   ③downloadByManager=true(預設): client 先取檔名, 再以 <a download> 打 GET /dwgf,
  *     由瀏覽器下載管理器接手 → 使用者在瀏覽器下載清單看到檔案

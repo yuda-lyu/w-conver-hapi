@@ -1118,7 +1118,7 @@ function WConverhpServer(opt = {}) {
     //自行手寫等於把同一條規則寫第二遍, 而規則寫兩遍正是本帳本各條重複出現之形狀
     //optDiag 併入: wsemi 之 evEmit 通報監聽器拋錯時亦讀 logDetail/funLog(同一組設定, 帳本 R33)
     let optEv = {
-        tag: 'w-converhp',
+        tag: 'w-conver-hapi',
         ...optDiag,
     }
 

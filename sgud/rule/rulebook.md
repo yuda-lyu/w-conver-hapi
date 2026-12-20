@@ -1708,7 +1708,7 @@ A 類之下游判斷函數呼叫(皆位於上列探針之後,或消費其結果,
 
 ### R33 診斷輸出(console)經單一出口 `diag`(wsemi 之 `getDiag`);預設只輸出固定詞彙與安全摘要,不輸出資料值
 
-**狀態:2026-11-24 新立並套用(tcv1 輪;排程第 605 項 w-converhp 部分),缺口 0**〔依跨套件規格 `dspec/診斷輸出與遮罩.md` D1、D2、D4;狀態細節見 `sgud/state/state.md`〕。取代 R16(原樣傾印原始值)
+**狀態:2026-11-24 新立並套用(tcv1 輪;排程第 605 項 w-conver-hapi 部分),缺口 0**〔依跨套件規格 `dspec/診斷輸出與遮罩.md` D1、D2、D4;狀態細節見 `sgud/state/state.md`〕。取代 R16(原樣傾印原始值)
 
 **規則**:
 
@@ -1727,7 +1727,7 @@ A 類之下游判斷函數呼叫(皆位於上列探針之後,或消費其結果,
 | client `ctx.log` 回應非有效物件 | `msg is not an effective object <回應值>` | `msg is not an effective object { msgShape: '(number)' }`(或 `(boolean)`、`(keys: none)`、`(array, length=N)`…) |
 | client `ctx.log` 缺 output | `invalid msg.output <整個回應物件>` | `invalid msg.output { msgShape: '(keys: func,note,token)' }` |
 | client 重試提示 ×2 | `wait 1.0(second) to retry...`、`retry n=1...` | **不變**(單一字串引數) |
-| client error 監聽器拋錯(wsemi) | `[wsemi w-converhp-client] listener threw { errType: 'Error' }`(`console.error`) | **不變**(預設);`funLog` 給函數時改交 funLog |
+| client error 監聽器拋錯(wsemi) | `[wsemi w-conver-hapi-client] listener threw { errType: 'Error' }`(`console.error`) | **不變**(預設);`funLog` 給函數時改交 funLog |
 | server 應用端監聽器拋錯 | `listener of event[execute] error <err(訊息+堆疊)>` | `listener of event[execute] error { errType: 'Error' }` |
 | server verifyConn 拋錯 | `verifyConn error for apiType[main] <err>` | `… { errType: 'Error' }` |
 | server `invalid corsOrigins` | `invalid corsOrigins <TypeError + 堆疊(含 node_modules 路徑)>` | `invalid corsOrigins { errType: 'TypeError' }` |
@@ -1891,7 +1891,7 @@ rg -n "\bisfun\(" src --glob "*.mjs"         # 程式碼行: client 1、server 4
 
 **狀態:run02(2026-10-13)補立**。技能 §0 要求「專案映射表缺 → 先依範本補」;本套件之 e2e 定位原只寫在 `test/tools/e2e-setup.mjs` 檔頭,本節為其帳本版。
 
-**定位**:w-converhp 於瀏覽器端**沒有 UI**,是傳輸函式庫,對外只有 `execute` / `upload` / `download` 三個 JS API。e2e 存在之理由是瀏覽器端走 rollup 打包之 UMD(相依解析與 Node 不同、XHR 之進度與中止語意不同、下載管理器路徑只存在於瀏覽器),`api-*` 測不到。act 為頁內呼叫公開 API(使用者 = 應用程式碼),不是鍵鼠。
+**定位**:w-conver-hapi 於瀏覽器端**沒有 UI**,是傳輸函式庫,對外只有 `execute` / `upload` / `download` 三個 JS API。e2e 存在之理由是瀏覽器端走 rollup 打包之 UMD(相依解析與 Node 不同、XHR 之進度與中止語意不同、下載管理器路徑只存在於瀏覽器),`api-*` 測不到。act 為頁內呼叫公開 API(使用者 = 應用程式碼),不是鍵鼠。
 
 ### 服務與 port
 
