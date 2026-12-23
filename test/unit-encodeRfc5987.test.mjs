@@ -1,9 +1,9 @@
 import assert from 'assert'
-import encodeRfc5987 from '../src/encodeRfc5987.mjs'
+import encodeRfc5987 from 'wsemi/src/encodeRfc5987.mjs'
 
 
 /**
- * 純函式層: Content-Disposition filename* 之 RFC 5987 編碼
+ * 純函式層: Content-Disposition filename* 之 RFC 5987 編碼(2026-12-22 起用 wsemi 之同名函數, 自寫版已刪除; 本檔鎖住 /dwgf 標頭所依賴之語意)
  * 期望值依 RFC 5987 §3.2.1: attr-char 為 ALPHA / DIGIT / ! # $ & + - . ^ _ ` | ~, 其餘一律 pct-encoded(UTF-8)
  */
 describe('unit-encodeRfc5987', function() {
@@ -17,10 +17,10 @@ describe('unit-encodeRfc5987', function() {
         ['x\r\ny.txt', 'x%0D%0Ay.txt', 'CR LF 編碼, 不可能注入標頭'],
         ['😀.png', '%F0%9F%98%80.png', '合法代理對視為單一 code point'],
         ['\uD83D.png', '%EF%BF%BD.png', '孤立代理對以 U+FFFD 取代而非拋 URIError'],
-        ['!#$&+-.^_`|~', '!%23%24%26%2B-.%5E_%60%7C~', 'attr-char 全集: encodeURIComponent 保留 ! - . _ ~, 其餘過度編碼(RFC 5987 允許任何字元 pct-encoded)'],
+        ['!#$&+-.^_`|~', '!#$&+-.^_`|~', 'attr-char 全集原樣(自寫版對 # $ & + ^ ` | 過度編碼, 解碼後相同)'],
         ['', '', '空字串'],
         [null, '', 'null 視為空字串'],
-        [123, '123', '數值以字串處理'],
+        [123, '', '非字串一律為空字串(自寫版以字串處理數值; 呼叫處之 filename 已由 validDownloadField 轉為字串基本型, 到不了此處)'],
     ]
 
     for (let [inp, exp, note] of cases) {
@@ -37,6 +37,7 @@ describe('unit-encodeRfc5987', function() {
         s += '中文😀'
         let r = encodeRfc5987(s)
         assert.strict.deepEqual(/^(?:[A-Za-z0-9!#$&+\-.^_`|~]|%[0-9A-F]{2})*$/.test(r), true, r)
+        assert.strict.deepEqual(decodeURIComponent(r), s, '解碼須還原輸入(接收端所得之檔名不因編碼集合而異)')
     })
 
 })

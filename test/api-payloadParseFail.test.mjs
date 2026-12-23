@@ -8,11 +8,12 @@ let { portOf } = wPorts
 
 
 /**
- * api: parse:true 之路由(/ulctr、/dwgfn、/dw)本體解析失敗須回套件錯誤封包 + 一則事件, 與 /main 一致; 413 契約不變
+ * api: 控制類路由(/ulctr、/dwgfn、/dw)本體解析失敗須回套件錯誤封包 + 一則事件, 與 /main 一致; 413 契約不變
  *
  * 缺陷(第十一輪 A1, A 卷實測 tmp/r11A_3_out.txt §D/§E): JSON 語法錯誤(截斷、中間層改寫)由 hapi 於路由前置階段回裸 400,
  * handler 從未執行 —— 前端收到無法解析之本體、兩端 0 則事件、client 照常重試。JSDoc 承諾「錯誤回應一律為 HTTP 200 + 錯誤封包(唯 /dwgf 例外)」未兌現;
- * /main 早於第四輪即以 parse:false 自行解碼並回 invalid request packet + 一則事件(#26), 三條 parse:true 路由為同一規則之未套站點(帳本 R6)
+ * /main 早於第四輪即以 parse:false 自行解碼並回 invalid request packet + 一則事件(#26), 三條控制類路由為同一規則之未套站點(帳本 R6)
+ * 其後(帳本 R38)三路由亦改由套件於驗證後自行收取與解析, 本檔之斷言不變; 本體形狀、Content-Type、Content-Encoding 與上限之逐格見 test/api-controlBody.test.mjs
  */
 describe('api-payloadParseFail', function() {
     this.timeout(30000)

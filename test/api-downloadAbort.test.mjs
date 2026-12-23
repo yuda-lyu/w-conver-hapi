@@ -134,7 +134,8 @@ describe('api-downloadAbort', function() {
 
         assert.strict.deepEqual(tracked.length, 1)
         let t = tracked[0]
-        assert.strict.deepEqual(path.basename(t.path), 'srvfail.bin')
+        assert.strict.deepEqual(/^w-conver-hapi-[A-Za-z0-9]+\.tmp$/.test(path.basename(t.path)), true, t.path) //2026-12-22 起先寫本次之暫存名, 收妥後才改名(見 api-downloadAtomic)
+        assert.strict.deepEqual(fs.existsSync(path.resolve(fdDownload, 'srvfail.bin')), false, '不完整內容不得成為正式名之檔案')
         assert.strict.deepEqual(t.ws.closed, true, stateOf(t.ws))
         assert.strict.deepEqual(t.ws.fd, null, stateOf(t.ws))
         assert.strict.deepEqual(fs.existsSync(t.path), false, t.path) //修正前殘留 196608 bytes 部分檔

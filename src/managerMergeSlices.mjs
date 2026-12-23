@@ -12,10 +12,12 @@ import isfun from 'wsemi/src/isfun.mjs'
 import isobj from 'wsemi/src/isobj.mjs'
 import haskey from 'wsemi/src/haskey.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
-import fsDeleteFile from 'wsemi/src/fsDeleteFile.mjs'
+import fsDeleteFileSafe from 'wsemi/src/fsDeleteFileSafe.mjs'
+import fsRenameFileSafe from 'wsemi/src/fsRenameFileSafe.mjs'
 import fsGetFileXxHash from 'wsemi/src/fsGetFileXxHash.mjs'
 import u8arr2obj from 'wsemi/src/u8arr2obj.mjs'
 import isSafeId from './isSafeId.mjs'
+import retryOnBusy from './retryOnBusy.mjs'
 import encodeStrict from './encodeStrict.mjs'
 // import mergeSlices from './mergeSlices.mjs'
 import mergeSlices from './mergeSlices.wk.umd.js'
@@ -32,8 +34,8 @@ import mergeSlices from './mergeSlices.wk.umd.js'
 //  不變式: **fpd 存在 ⇒ fp 之雜湊 = fileHash**; fpd 之寫入者只有「合併後核對相符」與 verifyMerged 兩處, 且新一代合併開始前必先刪除舊 fpd
 //  qGet 依下列順序判定, 每一狀態皆有終結或進行中之明確回答, 不存在「永遠 merging」:
 //    S3 fpr 在                 → success(儲存之結果), 不再呼叫應用端: 回應遺失後重送、逾時重送、遲到重送皆得與首次相同之結果(冪等)
-//    S5 fpe 在                 → error 'merge slices failed'(終結; 補傳後 push 會清 fpe 重新合併)
 //    S1 merging 有 fp          → merging(進行中)
+//    S5 fpe 在                 → error 'merge slices failed'(終結; 補傳後 push 會清 fpe 重新合併)
 //    S7/S6 fp 在、fpd 不在     → 以 fileHash(即整檔 xxhash)驗證 fp: 一致(rename 後寫 fpd 前中止)→ 補寫 fpd 轉 S2; 不一致(非本套件所產, 如應用端改動)→ 寫 fpe 轉 S5
 //    S2 fp 在、fpd 在          → 消費: 呼叫應用端(同一 queueId 之併發查詢共用同一次呼叫), 成功即寫 fpr 並回 success; 應用端拒絕原樣向外拋且不寫 fpr(依重試原則由前端重送再呼叫)
 //    S4 fp 不在、fpd 在        → error 'merged file already consumed'(終結; 合併檔已被其他隊列消費後由應用端移走, 本隊列無儲存結果, 前端須重新上傳)
@@ -74,13 +76,28 @@ let getPaths = (fileHash, pathUploadTemp, seg = '') => {
     return r
 }
 
-//removeStateFile, 刪除狀態標記檔並確認其已不存在
-//why 須確認: wsemi 之 fsDeleteFile 以回傳 { error } 表達失敗而不拋, 丟棄回傳值即不知道沒刪掉(第十輪 A17);
-//而此處之刪除是不變式之一環(新一代合併開始前舊 .done 須失效), 刪不掉者不得合併, 以例外交由呼叫端
-let removeStateFile = (fp) => {
-    let r = fsDeleteFile(fp)
-    if (fsIsFile(fp)) {
-        throw new Error(`can not remove ${fp}: ${getErrorMessage(get(r, 'error'))}`)
+//deleteFile, renameFile, 本檔刪除與改名之唯一出口: 單次操作為 wsemi 之 Safe 系, 遇占用(防毒、索引)之等待與重試由 retryOnBusy 以計時器進行
+//why retries 為 0: Safe 系內建之重試以同步阻塞等待, 本檔於伺服器主執行緒執行, 預設 3 次重試實測阻塞約 325ms、1 次約 63ms(兩個狀態檔皆占用即逾 100ms), 期間全部請求停擺
+//why 須檢查回傳值: Safe 系以回傳 { error } 表達失敗而不拋, 丟棄即不知道沒做成(第十輪 A17); 轉為拋錯使占用類碼可供判定重試, 其餘失敗(如目標為資料夾)立即交出
+let mustOk = (r) => {
+    if (haskey(r, 'error')) {
+        throw r.error
+    }
+}
+let deleteFile = (fp) => {
+    return retryOnBusy(() => mustOk(fsDeleteFileSafe(fp, { retries: 0 })))
+}
+let renameFile = (fpOld, fpNew) => {
+    return retryOnBusy(() => mustOk(fsRenameFileSafe(fpOld, fpNew, { overwrite: true, retries: 0 })))
+}
+
+//removeStateFile, 刪除狀態標記檔: 此處之刪除是不變式之一環(新一代合併開始前舊 .done 須失效), 刪不掉者不得合併, 以例外交由呼叫端
+let removeStateFile = async(fp) => {
+    try {
+        await deleteFile(fp)
+    }
+    catch (err) {
+        throw new Error(`can not remove ${fp}: ${getErrorMessage(err)}`)
     }
 }
 
@@ -234,11 +251,16 @@ let qPush = async(fileHash, chunkTotal, pathUploadTemp, opt = {}) => {
     //  原本不刪, 上一代合併完成並被應用端移走後(S4)重新上傳、本代合併中行程中止, 重啟後「殘檔 + 舊 .done」即被判 S2 而**以 success 交出殘檔**
     //  (實測 tmp/probe_r10_crash.mjs: 134217728 bytes 之檔交出 3342336 bytes)
     //why .error: 否則本次重新合併會被舊的失敗態誤判
-    removeStateFile(ps.fpd)
-    removeStateFile(ps.fpe)
-
-    //merging, 於脫勾前即登記, 使同一tick內之重複push亦被擋下
+    //merging, 於刪除前即登記(刪除遇占用時為非同步等待), 使期間之重複push亦被擋下、查詢回 merging; 刪不掉者不合併, 解除登記後以例外交由前端重送 push
     merging.add(ps.fp)
+    try {
+        await removeStateFile(ps.fpd)
+        await removeStateFile(ps.fpe)
+    }
+    catch (err) {
+        merging.delete(ps.fp)
+        throw err
+    }
 
     //setTimeout, 脫勾觸發
     //合併至暫存名並於 worker 內算雜湊; 相符才 rename 為正式名並寫 .done, 不符則刪暫存並寫 .error
@@ -247,19 +269,23 @@ let qPush = async(fileHash, chunkTotal, pathUploadTemp, opt = {}) => {
     //  用戶端送錯內容(ArrayBuffer 只送出 1 byte)、他請求以寫入模式重開切片而截斷, 皆以 success 交出錯檔(實測第十輪 D2、表三 i)
     setTimeout(() => {
         mergeSlices(fileHash, chunkTotal, pathUploadTemp, ps.fpm)
-            .then((r) => {
+            .then(async(r) => {
                 let h = get(r, 'hash', '')
                 if (h !== fileHash) {
                     throw new Error(`merged file hash[${h}] != fileHash[${fileHash}]`)
                 }
-                fs.renameSync(ps.fpm, ps.fp)
+                await renameFile(ps.fpm, ps.fp) //等待占用解除期間 merging 仍登記, 查詢回 merging; 改名成功後才寫 .done
                 fs.writeFileSync(ps.fpd, '', 'utf8')
             })
-            .catch((err) => {
+            .catch(async(err) => {
                 dg('merge slices error', dg.brief(err), () => err) //原樣傾印 err 含伺服器路徑與底層訊息, 改為預設只輸出類別與代碼; 失敗原因另落地為 .error 並於 merge-slices-get 以 error 事件通知應用端
 
-                //暫存檔不再有用(雜湊不符或合併失敗), 刪除為盡力而為: 殘留者於下次合併時以寫入模式覆蓋
-                fsDeleteFile(ps.fpm)
+                //暫存檔不再有用(雜湊不符或合併失敗), 刪除為盡力而為: 刪不掉只記錄, 殘留者於下次合併時以寫入模式覆蓋
+                //須於寫 .error 之前: .error 一出現前端即可重新 push, 而 merging 仍登記者為 no-op
+                await deleteFile(ps.fpm)
+                    .catch((e) => {
+                        dg('can not remove .merging file', dg.brief(e), () => ({ path: ps.fpm, err: e }))
+                    })
 
                 //失敗須落地為.error, 否則.done永不出現, qGet只能回merging, 前端會無止境等待一件不會發生的事
                 let msg = getErrorMessage(err) //字串型之err由getErrorMessage之階0原樣回傳, 無須另行分支
@@ -329,6 +355,15 @@ let qGet = async(id, pathUploadTemp, opt = {}) => {
         }
     }
 
+    //S1, 合併或驗證進行中; 須先於 S5: 新一代合併於刪除舊狀態檔之前即登記, 而該刪除遇占用時為非同步等待, 期間舊 .error 仍在, 先判 S5 會把上一代之失敗回給本代之查詢
+    if (merging.has(ps.fp)) {
+        return {
+            state: 'merging',
+            msg: '',
+            path: ps.fp,
+        }
+    }
+
     //S5, 合併失敗態, 先於成功態判定: 有失敗態即回error並附原因, 讓前端能終止輪詢
     if (fsIsFile(ps.fpe)) {
         let msg = ''
@@ -340,15 +375,6 @@ let qGet = async(id, pathUploadTemp, opt = {}) => {
             state: 'error',
             msg: 'merge slices failed', //不含路徑與底層細節(底層訊息含伺服器絕對路徑), 細節置於reason供伺服器端以error事件通知應用端
             reason: msg,
-            path: ps.fp,
-        }
-    }
-
-    //S1, 合併或驗證進行中
-    if (merging.has(ps.fp)) {
-        return {
-            state: 'merging',
-            msg: '',
             path: ps.fp,
         }
     }

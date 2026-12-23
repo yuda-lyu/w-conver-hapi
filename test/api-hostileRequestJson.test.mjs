@@ -16,13 +16,13 @@ let { portOf } = wPorts
  *      帳本 R10 原記「JSON.parse 產物結構上不可能帶拋錯 getter, 列刻意不套」為假。
  *   D4 check-slices-hash 以 fileSliceHashs.length 為迴圈上界而未確認其為陣列 → {"length":1e9} 使請求懸置、worker 空轉。
  *
- * **軸之成員自原始碼掃出**(src/WConverhpServer.mjs 內全部 get(req, 'payload.X'), 遵帳本 R8 與經驗 E1「軸取自契約」):
+ * **軸之成員自原始碼掃出**(src/WConverhpServer.mjs 內全部 get(rc.inp, 'X'), rc 為控制類路由之 readControl 所回, 遵帳本 R8 與經驗 E1「軸取自契約」):
  * 新增 payload 欄位即自動入軸, 不會因手寫清單而漏。
  */
 
 let fieldsFromSource = () => {
     let c = fs.readFileSync('./src/WConverhpServer.mjs', 'utf8')
-    let names = [...c.matchAll(/get\(req, 'payload\.([A-Za-z0-9_]+)'/g)].map((m) => m[1])
+    let names = [...c.matchAll(/get\(rc\.inp, '([A-Za-z0-9_]+)'/g)].map((m) => m[1])
     return [...new Set(names)]
 }
 

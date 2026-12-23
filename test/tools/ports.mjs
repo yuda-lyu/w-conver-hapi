@@ -102,7 +102,7 @@ let alloc = [
     ['api-hostileValueProbe', 2, '主伺服器 + 依序起停之選項伺服器(同埠 await stop 後重用)'],
     ['api-mainMaxBytes', 2, '主伺服器 + 預設值伺服器'],
     ['api-noListener', 3, '每次 mkServer 起一台, 共三台'],
-    ['api-noRetry', 1, ''],
+    ['api-noRetry', 2, ''],
     ['api-optionsNumericString', 1, ''],
     ['api-optionsRange', 2, '主伺服器 + 超出安全整數之選項伺服器'],
     ['api-pathTraversal', 2, '主伺服器 + 檔名穿越之對照組'],
@@ -134,7 +134,7 @@ let alloc = [
     ['e2e-download', 1, ''],
     ['api-uploadNoListener', 3, '無 upload 接聽者 + 有接聽者(對照組、S2、S3、once 在途) + 第二實例(在途消費之跨實例隔離)'],
     ['api-optionsFailClosed', 13, 'verifyConn:false + verifyConn:null 對照組 + corsOrigins(無效 3、明示停用 3、合法寬鬆 2)+ useInert 無效 + pathStaticFiles 無效 + 靜態檔對照組'],
-    ['api-abortDuringAdmit', 1, ''],
+    ['api-abortDuringAdmit', 2, '自建伺服器 + 外部 serverHapi'],
     ['api-clientAbort', 3, '主伺服器 + sizeSlice 不一致之伺服器(回應已到時中止) + 大切片伺服器(切片本體傳送中中止)'],
     ['api-hostLifecycle', 1, '子行程內之伺服器生命週期'],
     ['e2e-abort', 1, ''],
@@ -145,6 +145,11 @@ let alloc = [
     ['api-callbackOptions', 1, 'getToken、cbProgress、下載串流清理之主伺服器(verifyConn 之案以未啟動之外部 serverHapi 與 inject 驗, 不佔 port)'],
     ['e2e-consoleNoValues', 2, '供應頁面之伺服器 + 回應形狀不合之假後端(跨來源)'],
     ['unit-toolgBuild', 1, '建置產物 client 於 nodejs 下載之假伺服器'],
+    ['api-sliceParallel', 1, '外部 serverHapi(以其 response 事件觀察請求終結)'],
+    ['api-downloadAtomic', 1, ''],
+    ['api-verifyBeforeBody', 3, '自建伺服器 + 外部 serverHapi + 限制記憶體之子行程伺服器'],
+    ['api-controlBody', 4, '預設上限 + sizeMsg 較小 + 外部 serverHapi(另有 payload.failAction) + 無暫存夾之伺服器'],
+    ['api-uploadToken', 1, ''],
 ]
 
 //slots, 各檔之配額與(首次取用時才取得之)埠: name -> { count, ports }

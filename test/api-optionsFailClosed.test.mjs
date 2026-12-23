@@ -1,5 +1,6 @@
 import assert from 'assert'
 import fs from 'fs'
+import path from 'path'
 import Hapi from '@hapi/hapi'
 import w from 'wsemi'
 import obj2u8arr from 'wsemi/src/obj2u8arr.mjs'
@@ -10,7 +11,7 @@ import wPorts from './tools/ports.mjs'
 
 let { portOf } = wPorts
 
-let { allRoutes } = axes
+let { allRoutes, ulctrModes } = axes
 
 
 /**
@@ -21,6 +22,8 @@ let { allRoutes } = axes
  *     而同一道關卡之回傳值只認 === true(checkConn), 型別判定卻放寬, 兩層規則相反
  *   corsOrigins 給字串、[]、{}、[''] → 退回 ['*'], 惡意來源亦得 Access-Control-Allow-Origin, 0 則事件;
  *     [123] → 建構子同步拋出 origin.indexOf is not a function(違反「建構期失敗以 error 事件通知、不拋出」)
+ *
+ *   pathUploadTemp(寫入目標, 2026-12-22)給 123、陣列、空白字串等 → 退回 './uploadTemp', 使用端以為寫到自己指定之處而上傳之檔案靜默落在工作目錄下, 0 則事件
  *
  * 「未給」(鍵不存在、undefined、null)維持原預設; 收緊只針對「有給但無效」。建構期失敗之通道與埠被占用、暫存資料夾建立失敗相同(evEmitDelay, 帳本 R11)。
  */
@@ -189,6 +192,120 @@ describe('api-optionsFailClosed', function() {
                 await wsv.stop()
             }
         }
+    })
+
+    describe('pathUploadTemp(上傳檔案之寫入目標, 2026-12-22): 有給而無效者不得改寫到工作目錄下之預設夾', function() {
+
+        //於隔離之工作目錄執行: 預設值 './uploadTemp' 係對工作目錄解析, 修正前之版本於此會建出資料夾, 不得落在 repo 根(帳本 R28)
+        let cwd = process.cwd()
+        let fdCwd = path.resolve(fd, 'cwd')
+        beforeEach(function() {
+            fs.rmSync(fdCwd, { recursive: true, force: true })
+            fs.mkdirSync(fdCwd, { recursive: true })
+            process.chdir(fdCwd)
+        })
+        afterEach(function() {
+            process.chdir(cwd)
+        })
+
+        //run, 以外部 serverHapi 建構而不 start, 以 hapi 之 inject 依序打上傳相關之全部請求(/slc 與 /ulctr 之四種 mode)與兩個無關上傳之路由
+        //modes, 要打之 /ulctr mode; 對照組給空陣列(合併於背景進行而會刪除切片, 且結束時已離開隔離之工作目錄)
+        let run = async(o, { bAllow = true, modes = Object.keys(ulctrModes) } = {}) => {
+            let hs = Hapi.server()
+            let evs = []
+            let nApp = 0
+            let wsv = new WConverhpServer({ serverHapi: hs, delayForSlice: 0, verifyConn: () => bAllow, ...('pathUploadTemp' in o ? { pathUploadTemp: o.pathUploadTemp } : {}) }) //「未給」之案為鍵不存在
+            wsv.on('error', (e) => evs.push(String(e)))
+            wsv.on('execute', (func, input, pm) => pm.resolve({ ok: 1 }))
+            wsv.on('upload', (input, pm) => {
+                nApp += 1
+                pm.resolve({ ok: 1 })
+            })
+            wsv.on('download', (input, pm) => pm.resolve({ streamRead: Buffer.from('abc'), filename: 'a.txt', fileSize: 3, fileType: 'text/plain' }))
+            await wsv.ready
+            let evsInit = evs.splice(0)
+            let inject = async(url, headers, payload) => {
+                let res = await hs.inject({ method: 'POST', url, headers: { 'authorization': 'Bearer t', ...headers }, payload })
+                return { status: res.statusCode, returnType: res.headers['return-type'], out: u8arr2obj(new Uint8Array(res.rawPayload)) }
+            }
+            let octet = { 'content-type': 'application/octet-stream' }
+            let json = { 'content-type': 'application/json' }
+            let h = 'abcdef0123456789'
+            let rs = { slc: await inject('/api/slc', { ...octet, 'chunk-index': '0', 'chunk-total': '1', 'package-id': h }, Buffer.alloc(16, 1)) }
+            for (let mode of modes) {
+                rs[mode] = await inject('/api/ulctr', json, JSON.stringify(ulctrModes[mode].payloadOf(h, `20261222000000|abcdef|${h}`)))
+            }
+            let main = await inject('/api/main', octet, packet())
+            let dwgfn = await inject('/api/dwgfn', json, JSON.stringify({ fileId: 'f' }))
+            return { evsInit, evs, nApp, rs, main, dwgfn, ls: fs.readdirSync(fdCwd) }
+        }
+
+        //revoked, 已撤銷之 Proxy(任何讀取皆拋錯)
+        let revoked = () => {
+            let r = Proxy.revocable({}, {})
+            r.revoke()
+            return r.proxy
+        }
+
+        it('無效值: 建構不拋錯、恰一則建構期事件、不建立任何資料夾; 上傳相關請求一律固定訊息拒絕且逐請求 0 則事件、不呼叫應用端; 其他功能照常', async function() {
+            let cases = [
+                ['空字串', ''],
+                ['只含空白', '   '],
+                ['只含定位字元', '\t'],
+                ['含 NUL', 'a\0b'],
+                ['數值', 123],
+                ['0', 0],
+                ['true', true],
+                ['false', false],
+                ['陣列', []],
+                ['含路徑之陣列', ['./x']],
+                ['物件', {}],
+                ['Buffer', Buffer.from('./x')],
+                ['已撤銷之 Proxy', revoked()],
+            ]
+            for (let [label, v] of cases) {
+                let r = null
+                try {
+                    r = await run({ pathUploadTemp: v })
+                }
+                catch (err) {
+                    assert.fail(`${label}: 不得同步拋錯: ${err.message}`)
+                }
+                assert.strict.deepEqual(r.evsInit.length, 1, `${label}: 建構期事件須恰一則, 實得 ${JSON.stringify(r.evsInit)}`)
+                assert.strict.deepEqual(/^invalid pathUploadTemp: must .+, all upload requests will be rejected$/.test(r.evsInit[0]), true, `${label}: ${r.evsInit[0]}`)
+                for (let k of ['slc', ...Object.keys(ulctrModes)]) {
+                    assert.strict.deepEqual(r.rs[k], { status: 200, returnType: 'error', out: { error: 'upload is unavailable', retryable: false } }, `${label}: ${k}`)
+                }
+                assert.strict.deepEqual([r.evs, r.nApp], [[], 0], `${label}: 逐請求不另發事件(建構期已告知一次), 不呼叫應用端`)
+                assert.strict.deepEqual(r.ls, [], `${label}: 不得於工作目錄建立資料夾`)
+                assert.strict.deepEqual(r.main.out.success.output, { ok: 1 }, `${label}: /main 須照常`)
+                assert.strict.deepEqual(r.dwgfn.returnType, 'success', `${label}: 下載相關路由須照常`)
+            }
+        })
+
+        it('無效值而權限未通過: 上傳相關請求仍先回 permission denied(不透露伺服器之設定狀態)', async function() {
+            let r = await run({ pathUploadTemp: 123 }, { bAllow: false })
+            for (let k of ['slc', ...Object.keys(ulctrModes)]) {
+                assert.strict.deepEqual(r.rs[k].out, { error: 'permission denied' }, k)
+            }
+        })
+
+        it('對照組: 未給(鍵不存在、undefined、null)依預設 ./uploadTemp、合法字串用該夾, 皆不發事件且切片上傳成功', async function() {
+            let cases = [
+                ['鍵不存在', {}, 'uploadTemp'],
+                ['undefined', { pathUploadTemp: undefined }, 'uploadTemp'],
+                ['null', { pathUploadTemp: null }, 'uploadTemp'],
+                ['合法字串', { pathUploadTemp: './my temp' }, 'my temp'],
+            ]
+            for (let [label, o, name] of cases) {
+                fs.rmSync(path.resolve(fdCwd, 'uploadTemp'), { recursive: true, force: true })
+                let r = await run(o, { modes: [] })
+                assert.strict.deepEqual(r.evsInit, [], `${label}: 不得有事件`)
+                assert.strict.deepEqual(r.rs.slc.returnType, 'success', `${label}: ${JSON.stringify(r.rs.slc)}`)
+                assert.strict.deepEqual(r.ls, [name], label)
+                assert.strict.deepEqual(fs.readdirSync(path.resolve(fdCwd, name)).includes('abcdef0123456789_0'), true, label)
+            }
+        })
     })
 
     it('corsOrigins 於外部 serverHapi 模式下不作用: 有給即須恰發一則建構期事件告知(修正前靜默忽略); 未給者不得有事件', async function() {

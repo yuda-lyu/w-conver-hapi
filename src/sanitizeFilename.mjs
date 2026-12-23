@@ -1,14 +1,16 @@
 import isestr from 'wsemi/src/isestr.mjs'
+import sanitizeFileName from 'wsemi/src/sanitizeFileName.mjs'
 
 
 /**
  * 將來源不可信之檔名(如伺服器回傳之Content-Disposition)整理為可安全落地之單一檔名
  *
- * 依瀏覽器對下載檔名之處理慣例:
- *   - 只取最末路徑段(同時處理 / 與 \), 去除 . 與 .. 段
- *   - 去除控制字元(含NUL)與各平台非法字元 < > : " | ? *; 其中冒號亦擋掉Windows磁碟機相對路徑(如 C:evil, 無分隔符卻能逸出當前資料夾)
- *   - 去除結尾之點與空白(Windows會忽略, 避免判定與實際落點不一致)
- *   - Windows保留裝置名(CON/PRN/AUX/NUL/COM1-9/LPT1-9, 不分大小寫且不論副檔名)前置底線
+ * 字元替換(控制字元與 < > : " | ? *, 其中冒號亦擋掉Windows磁碟機相對路徑如 C:evil)、孤立代理碼元、結尾之點與空白、Windows保留裝置名(前置底線)
+ * 一律由wsemi之sanitizeFileName判定(裝置名含CONIN$、CONOUT$、COM0、LPT0、上標數字與「NUL .txt」之形式)。
+ * 本檔只保留wsemi版較寬或契約不同之三處, 不得改為直接使用wsemi版:
+ *   - DEL(U+007F)替換為底線: wsemi版原樣保留
+ *   - 最末「有效」路徑段: 略過空段、. 與 .. ; wsemi版取最後一個分隔字元之後, 'a/b/' 與 'a/..' 即得替代檔名而非 'b'、'a'
+ *   - 整理後為空時回def, 且def可為空字串(伺服端以空字串表示無可用檔名): wsemi版之def須為合法檔名, 給空字串即改用'unknown'
  * 不做路徑包含判定, 該判定需path模組, 由nodejs端另行以wsemi之isPathInside處理
  *
  * @param {String} name 輸入不可信之檔名
@@ -22,27 +24,15 @@ function sanitizeFilename(name, def = 'unknown') {
         return def
     }
 
-    //只取最末路徑段
-    let s = name.replace(/\\/g, '/').split('/').filter((v) => v !== '' && v !== '.' && v !== '..').pop() || ''
+    //只取最末有效路徑段
+    let s = name.split(/[\\/]/).filter((v) => v !== '' && v !== '.' && v !== '..').pop() || ''
 
-    //去除控制字元與非法字元(比對控制字元正是本意, 故停用no-control-regex)
-    // eslint-disable-next-line no-control-regex
-    s = s.replace(/[\x00-\x1f\x7f<>:"|?*]/g, '_')
-
-    //去除結尾之點與空白
-    s = s.replace(/[. ]+$/g, '')
-
-    //保留裝置名
-    if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i.test(s)) {
-        s = `_${s}`
-    }
-
-    //check
-    if (s === '') {
+    //check, 只含點與空白者去尾後為空(替換而來之底線不會被去除, 故先判後交等價)
+    if (/^[. ]*$/.test(s)) {
         return def
     }
 
-    return s
+    return sanitizeFileName(s.replace(/\u007f/g, '_'))
 }
 
 

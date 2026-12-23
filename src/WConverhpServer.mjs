@@ -13,6 +13,7 @@ import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import getDiag from 'wsemi/src/getDiag.mjs'
 import getDiagShape from 'wsemi/src/getDiagShape.mjs'
 import iseobj from 'wsemi/src/iseobj.mjs'
+import isobj from 'wsemi/src/isobj.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isstr from 'wsemi/src/isstr.mjs'
 import isp0int from 'wsemi/src/isp0int.mjs'
@@ -30,14 +31,16 @@ import obj2u8arr from 'wsemi/src/obj2u8arr.mjs'
 import u8arr2obj from 'wsemi/src/u8arr2obj.mjs'
 import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import fsCreateFolder from 'wsemi/src/fsCreateFolder.mjs'
-import fsDeleteFile from 'wsemi/src/fsDeleteFile.mjs'
+import genID from 'wsemi/src/genID.mjs'
+import chkPath from 'wsemi/src/chkPath.mjs'
+import encodeRfc5987 from 'wsemi/src/encodeRfc5987.mjs'
+import pickDiagOpt from 'wsemi/src/pickDiagOpt.mjs'
 import isSafeId from './isSafeId.mjs'
 import sanitizeFilename from './sanitizeFilename.mjs'
+import retryOnBusy from './retryOnBusy.mjs'
 import routeSpec from './routeSpec.mjs'
-import encodeRfc5987 from './encodeRfc5987.mjs'
 import probeReadable from './probeReadable.mjs'
 import encodeStrict from './encodeStrict.mjs'
-import pickDiagOpt from './diagOpt.mjs'
 import isCallbackFun from './isCallbackFun.mjs'
 import mmg from './managerMergeSlices.mjs'
 // import checkTotalHash from './checkTotalHash.mjs'
@@ -51,11 +54,11 @@ let diagDefault = getDiag({}, { safeKeys: ['msgShape'] })
 
 
 //=== 本檔專用之內部函式 =========================================================================
-//以下九者原各自為一個單檔, 第十一輪依帳本 R20 併入: 判準為「唯有**重要且需獨立測試**之函數(如 managerMergeSlices),
+//以下十一者除 withToken 與 parseControlPacket(R38 之解析; 兩者只被本檔使用)外原各自為一個單檔, 第十一輪依帳本 R20 併入: 判準為「唯有**重要且需獨立測試**之函數(如 managerMergeSlices),
 //或**多檔共用**之函數, 才獨立成檔」。九者皆只被本檔使用、且皆無獨立單元測試, 故不具獨立成檔之理由。
 //排列依相依順序: attempt → isValidHeaderValue → hasPipe → buildDownloadSource → readDownloadFields
-//  → validDownloadField → destroyStreamRead → encodeOut → responseU8aStream / WithError → callApp
-//仍獨立成檔者: isSafeId(三檔共用)、sanitizeFilename(兩檔共用 + 有單元測試)、encodeRfc5987 / routeSpec(有單元測試)、
+//  → validDownloadField → destroyStreamRead → encodeOut → responseU8aStream / WithError → withToken → parseControlPacket → callApp
+//仍獨立成檔者: isSafeId(三檔共用)、sanitizeFilename(兩檔共用 + 有單元測試)、retryOnBusy(三檔共用 + 有單元測試)、routeSpec(有單元測試)、
 //  managerMergeSlices(重要 + 有單元測試)、三個 worker(建置輸入)
 
 
@@ -635,6 +638,80 @@ function responseU8aStreamWithError(res, msg, opt = {}) {
 }
 
 
+//withToken, 於 upload 事件之輸入附上請求者之 token, 供應用端反查上傳者身分(來源同 download 事件)
+//why 不可列舉: 應用端常把整個輸入原樣回覆或印出(2.1.85 以前之範例即如此), 而回覆會存入 pathUploadTemp 之狀態標記檔並回給前端;
+//不可列舉則展開、JSON 化、序列化、列印皆不含此憑證, 要用者以 input.token 明確取得
+function withToken(input, token) {
+    return Object.defineProperty(input, 'token', { value: token })
+}
+
+
+//reJsonMime, 控制類路由接受之 Content-Type: application/json 與 application/<x>+json(其後可帶參數), 同 hapi 對 JSON 之認定
+let reJsonMime = /^application\/(?:[\w!#$%&'*+.^`|~-]+\+)?json(?:[ \t;].*)?$/i
+
+//reCharset, Content-Type 之 charset 參數; 重複給者 hapi 視為無效標頭, 於此同樣視為無效
+let reCharset = /;\s*charset=(?:"[^"]+"|[^;"\s]+)/gi
+
+//reProtoKey, JSON 原文內名為 __proto__ 之鍵(含以 \u 跳脫表達者)
+let reProtoKey = /"(?:_|\\u005[Ff]){2}(?:p|\\u0070)(?:r|\\u0072)(?:o|\\u006[Ff])(?:t|\\u0074)(?:o|\\u006[Ff])(?:_|\\u005[Ff]){2}"\s*:/
+
+
+/**
+ * 解析控制類路由(/ulctr、/dwgfn、/dw)之請求本體為請求物件
+ *
+ * why 由套件自行解析而不用 hapi 之 parse:true: 後者於 handler 之前即讀入、解壓並解析本體, 早於 verifyConn(帳本 R38);
+ * 故本函數只得於 admit 通過之後呼叫, 且接受之範圍不得比 hapi 寬鬆
+ *
+ * 無效者一律回固定詞彙之原因(只進 error 事件): 不轉出引擎之訊息, 其帶本體片段
+ *   Content-Encoding: 不解壓, 有給而非 identity 者為無效
+ *   Content-Type: 未給視為 JSON(同 hapi 之預設), 有給則須為 JSON 類
+ *   本體: 須為 JSON 且頂層為物件; 含 __proto__ 鍵者拒絕(同 hapi 所用之 @hapi/bourne), 應用端會收到請求端給之任意值(如 filename)
+ * why __proto__ 以原文比對而非 JSON.parse 之 reviver: reviver 對每一鍵呼叫一次並使引擎另建一份對照樹, 實測 16MB 之切片雜湊清單由約 0.2 秒變 1.8 秒且記憶體倍增
+ *
+ * @param {Buffer} bb 輸入完整之請求本體
+ * @param {Object|String} headers 輸入請求標頭物件, 無標頭時為空字串(見 ctxOf)
+ * @returns {Object} 回傳 { ok: true, inp } 或 { ok: false, reason }; inp 為頂層物件, reason 為無效之原因字串
+ */
+function parseControlPacket(bb, headers) {
+
+    //check, Content-Encoding
+    let ce = get(headers, 'content-encoding', '')
+    if (isestr(ce) && ce.toLowerCase() !== 'identity') {
+        return { ok: false, reason: 'encoded body is not accepted' }
+    }
+
+    //check, Content-Type
+    let ct = get(headers, 'content-type', '')
+    if (isestr(ct) && (!reJsonMime.test(ct) || (ct.match(reCharset) || []).length > 1)) {
+        return { ok: false, reason: 'Content-Type must be application/json' }
+    }
+
+    //s
+    let s = bb.toString('utf8')
+
+    //check, __proto__
+    if (reProtoKey.test(s)) {
+        return { ok: false, reason: 'body contains forbidden key' }
+    }
+
+    //inp
+    let inp = null
+    try {
+        inp = JSON.parse(s)
+    }
+    catch (err) {
+        return { ok: false, reason: 'body is not a valid JSON text' }
+    }
+
+    //check, 頂層須為物件; 空物件亦為有效封包, 由各路由之參數檢核回應缺少何欄
+    if (!isobj(inp)) {
+        return { ok: false, reason: 'body is not a JSON object' }
+    }
+
+    return { ok: true, inp }
+}
+
+
 /**
  * 判定某事件現在是否無人接聽 —— 全檔唯一呼叫 listenerCount 之處(帳本 R12 之判定擁有者)
  *
@@ -719,18 +796,18 @@ function callApp(ev, evEmit, name, args, pm, funError) {
  * @param {Integer} [opt.port=8080] 輸入Hapi伺服器所在port正整數，預設8080，須為1至65535。埠被占用等啟動失敗時不拋出，以error事件通知。本套件各整數選項(port、sizeSlice、sizeMsg、delayForSlice)須為安全整數(Number.isSafeInteger)，Infinity與超出安全範圍者(如Number.MAX_SAFE_INTEGER+1)一律視為無效取預設；另各依其用途有值域上限(port為65535、delayForSlice為計時器上限2147483647)，超過者亦取預設。給予serverHapi時不作用
  * @param {Boolean} [opt.useInert=true] 輸入是否提供瀏覽pathStaticFiles資料夾內檔案之布林值，預設true。靜態檔案不經verifyConn，即對所有連線者公開。未給(undefined或null)時取預設；有給但非布林值(如字串'false'、數值0)時不提供靜態檔案並發一則error事件，不會退回提供。給予serverHapi時不作用
  * @param {String} [opt.pathStaticFiles='dist'] 輸入當useInert=true時提供瀏覽資料夾字串，預設'dist'。未給(undefined或null)時取預設；有給但非有效字串時不提供靜態檔案並發一則error事件，不會改為公開預設資料夾。給予serverHapi時不作用
- * @param {String} [opt.pathUploadTemp='./uploadTemp'] 輸入暫時存放切片上傳檔案資料夾字串，預設'./uploadTemp'。資料夾內除切片與合併檔外另有狀態標記檔(<fileHash>.done為合併完成、<fileHash>.error為合併失敗、<fileHash>.q<隊列>.ro為該次上傳已由upload事件處理完成之結果)，為合併佇列之狀態載體，前端重送查詢時據以回傳相同結果而不重複觸發upload事件；上傳可能仍在進行時不得刪除，應用端可依修改時間清理確定已結束者。本套件不自動清除此資料夾內之任何檔案：被放棄之上傳(含前端中止)留下之切片、合併檔與狀態標記檔皆留存(再次上傳同一內容時據以續傳或去重)
+ * @param {String} [opt.pathUploadTemp='./uploadTemp'] 輸入暫時存放切片上傳檔案資料夾字串，預設'./uploadTemp'。未給(undefined或null)時取預設；有給但無效(非字串、空字串、只含空白、含NUL字元)時不建立亦不寫入任何資料夾並發一則error事件，上傳相關請求一律以錯誤訊息'upload is unavailable'拒絕且前端不重試，不會改寫到預設資料夾，其他功能不受影響。資料夾內之切片名為<packageId>_<序號>(packageId即fileHash)，接收中之切片先寫入該次請求專用之暫存檔slc-<packageId>_<序號>-<隨機識別>.tmp，收妥後才改名為切片，故同時上傳同一檔者互不影響；另有合併檔(<fileHash>，合併中為<fileHash>.merging)與狀態標記檔(<fileHash>.done為合併完成、<fileHash>.error為合併失敗、<fileHash>.q<隊列>.ro為該次上傳已由upload事件處理完成之結果)，為合併佇列之狀態載體，前端重送查詢時據以回傳相同結果而不重複觸發upload事件；上傳可能仍在進行時不得刪除，應用端可依修改時間清理確定已結束者。本套件不自動清除此資料夾內之任何檔案：被放棄之上傳(含前端中止)留下之切片、合併檔與狀態標記檔皆留存(再次上傳同一內容時據以續傳或去重)，伺服器行程於接收中結束者另留下slc-…tmp暫存檔(不再被使用，可依修改時間清理)
  * @param {String} [opt.apiName='api'] 輸入API名稱字串，預設'api'
  * @param {String} [opt.tokenType='Bearer'] 輸入token類型字串，預設'Bearer'
  * @param {Integer} [opt.sizeSlice=1024*1024] 輸入切片上傳檔案之切片檔案大小整數，單位為Byte，預設為1024*1024。須與前端之sizeSlice一致，伺服器以此為單一切片請求(/slc)之本體上限並據以判定切片是否完整，check-total-hash會回傳此值供前端比對，不一致時前端upload會以sizeSlice mismatch訊息終止
- * @param {Integer} [opt.sizeMsg=100*1024*1024] 輸入單次請求本體大小上限整數，單位為Byte，預設為100*1024*1024。適用於除切片上傳(/slc)外之各API(/main、/ulctr、/dwgfn、/dw)，此類請求須將整個本體讀入記憶體，超過上限會回應413且不觸發execute/upload/download事件(請求帶Content-Length者於進入路由前即被拒，亦不觸發verifyConn與handler事件；無Content-Length之chunked本體則須讀入後才能判定，故verifyConn與handler事件已觸發)；切片上傳之單次請求上限為sizeSlice，大檔案總大小不受此限制，請改用upload
- * @param {Function} [opt.verifyConn=()=>{return true}] 輸入呼叫API時檢測函數，可為sync或async函數，回傳(或resolve)嚴格等於true才放行，回傳其他值、拋錯或reject一律視為不通過而回應permission denied，預設()=>{return true}。未給(undefined或null)時全部放行；有給但非函數(如false、字串、物件)時本套件之API一律拒絕(permission denied)並發一則error事件，不會退回全部放行；async generator函數(async function*，呼叫只回傳AsyncGenerator物件而永遠得不到true)與讀取即拋錯之值(如已撤銷之Proxy、讀Symbol.toStringTag即拋之函數)亦屬非函數，同此處置且不會被呼叫。作用於本套件之API，不作用於靜態檔案(見useInert)
+ * @param {Integer} [opt.sizeMsg=100*1024*1024] 輸入單次請求本體大小上限整數，單位為Byte，預設為100*1024*1024。適用於除切片上傳(/slc)外之各API，此類請求須將整個本體讀入記憶體，故一律於verifyConn通過後才讀取。/main以本值為上限；/ulctr、/dwgfn、/dw之本體只為少量JSON，另有固定上限而取其與本值之小者：/ulctr為16MB(最大者為切片雜湊清單，每片約36位元組，16MB約可容46萬片，以預設sizeSlice計約為450GB之檔案，更大之檔案須前後端一併加大sizeSlice)，/dwgfn與/dw為64KB。超過上限會回應413且不觸發execute/upload/download事件(請求帶Content-Length者於進入路由前即只憑標頭被拒，亦不觸發verifyConn與handler事件；無Content-Length之chunked本體則於verifyConn通過後讀入時判定，故verifyConn與handler事件已觸發)。/ulctr、/dwgfn、/dw之本體須為未壓縮之JSON物件：Content-Encoding有給而非identity、Content-Type有給而非application/json(含application/*+json)、非JSON、頂層非物件或含__proto__鍵者，皆回應invalid request packet並發一則error事件。切片上傳之單次請求上限為sizeSlice，大檔案總大小不受此限制，請改用upload
+ * @param {Function} [opt.verifyConn=()=>{return true}] 輸入呼叫API時檢測函數，可為sync或async函數，回傳(或resolve)嚴格等於true才放行，回傳其他值、拋錯或reject一律視為不通過而回應permission denied，預設()=>{return true}。未給(undefined或null)時全部放行；有給但非函數(如false、字串、物件)時本套件之API一律拒絕(permission denied)並發一則error事件，不會退回全部放行；async generator函數(async function*，呼叫只回傳AsyncGenerator物件而永遠得不到true)與讀取即拋錯之值(如已撤銷之Proxy、讀Symbol.toStringTag即拋之函數)亦屬非函數，同此處置且不會被呼叫。呼叫時各API之請求本體皆尚未讀取(參數req為hapi之請求物件，POST者其req.payload為未讀取之串流)，通過後本套件才讀取，故請以authorization、query、headers判定，不可讀取或消耗req.payload。作用於本套件之API，不作用於靜態檔案(見useInert)
  * @param {Array} [opt.corsOrigins=['*']] 輸入允許跨域網域陣列，若給予['*']代表允許全部('*'須單獨出現)，預設['*']。給予單一字串時視為只含該網域之陣列；給予false或[](含只有空字串者)代表停用跨域：不回應CORS標頭，瀏覽器無法跨來源讀取回應(伺服器端之存取控制仍由verifyConn決定)；陣列中之空字串會被忽略。給予其他值、或hapi不接受之陣列(如含非字串元素、'*'與其他網域並存)時同樣停用跨域並發一則error事件，不會退回允許全部，建構時亦不拋出。給予serverHapi時不作用(跨域由外部伺服器決定)，若仍有給予則發一則error事件告知。回應一律以Access-Control-Expose-Headers曝露Return-Type、Return-Msg、Return-Retryable、Content-Disposition四個標頭，使前端(browser)與API不同源時download仍可讀取成敗與檔名
  * @param {Integer} [opt.delayForSlice=100] 輸入切片上傳檔案API用延遲響應時間，單位ms，預設100
  * @param {Boolean} [opt.logDetail=false] 輸入診斷輸出是否於console改輸出遮罩後之細節，須為true才生效，預設false。本套件於console之診斷輸出(應用端監聽器或verifyConn拋錯、本體接收中斷、切片寫入失敗、合併失敗、啟動/路由註冊/停止失敗、無效選項等)預設一律只輸出固定詞彙與安全摘要(錯誤類別與代碼、第幾片/共幾片、型別與鍵名形狀)，不輸出錯誤訊息原文、堆疊、請求內容(如queueId、packageId)與伺服器路徑；細節仍以error事件通知應用端(不受本選項影響)。true時改輸出經wsemi遮罩(憑證鍵名之值與token=值等憑證樣式)後之細節，其餘內容原樣，故不宜長期開啟
  * @param {Function} [opt.funLog=null] 輸入診斷輸出函數，格式為(label, safe, detail)=>{}，預設null。給函數時本套件之診斷輸出(同logDetail所列，含啟動訊息'Server running at: ...')只交給它而不寫console(傳入()=>{}即關閉console輸出；logDetail不作用)；label為固定詞彙之字串，safe為安全摘要純物件(可能為undefined)，detail為遮罩後之細節(該則診斷無細節時不傳)。其拋錯與回傳值(含rejection)皆忽略，不影響請求與結果
  * @param {Object} [opt.serverHapi=null] 輸入外部提供之Hapi伺服器物件，預設null。給予時本套件只於其上註冊通訊路由(不啟動伺服器、不註冊@hapi/inert)，故port、useInert、pathStaticFiles、corsOrigins不作用，跨域與靜態檔案由外部提供者自行設定；外部提供者須自行於其routes.cors設定additionalExposedHeaders含Return-Type、Return-Msg、Return-Retryable、Content-Disposition，否則前端(browser)與API不同源時download會失效。路由註冊失敗(如與既有路由衝突)時以error事件通知，已註冊之部分路由不會回復。此模式下伺服器之生命週期由外部提供者擁有，請勿呼叫回傳物件之stop：其會停止整台外部伺服器(含其上之其他路由)，並觸發外部伺服器之onPreStop、onPostStop擴充與stop事件(即使外部伺服器尚未啟動)；外部伺服器啟動期間呼叫則被hapi拒絕而以error事件通知
- * @returns {Object} 回傳事件物件，可監聽事件execute、upload、download、handler、error。upload事件之input為{from,filename,filenameSafe,path}：from為'merge-slices-get'(切片合併完成)或'check-total-hash'(整檔已存在之去重)，path為合併檔之伺服器絕對路徑；**filename為用戶端所給之原值、未經淨化、不可信**(可含路徑分隔符、`..`、各平台非法字元、保留裝置名，亦可為非字串)，供顯示或保留目錄結構(如瀏覽器webkitdirectory之相對路徑)；**filenameSafe**為其淨化值(只取最末路徑段、去除非法字元與保留裝置名，無可用檔名時為空字串)，應用端以filename組落地路徑前須自行驗證，或直接改用filenameSafe。**監聽器須為同步函數，不可為async函數、亦不可回傳promise**：事件派發依EventEmitter規範丟棄監聽器之回傳值，其rejection無人觀察，於nodejs即unhandledRejection而使整個行程崩潰；非同步結果一律以事件所帶之pm回覆(pm即本套件提供之回覆通道，監聽器不需要第二條)，寫法為`wo.on('upload', (input, pm) => { doWork().then(pm.resolve, pm.reject) })`。監聽器之同步拋錯則由套件攔截：以error事件通知，該請求以錯誤回應，不會使伺服器行程崩潰。execute與upload事件之回傳值須能序列化(不可含BigInt或循環參照，此類值會使整包無法編碼)，不能者回錯誤封包並發error事件；download事件須resolve物件{streamRead,filename,fileSize,fileType}：streamRead為非objectMode之可讀串流(Buffer、Uint8Array、字串、數值、布林、可JSON化物件亦可，後數者由套件以JSON.stringify具體化後交出，故route之json政策replacer/space/suffix不套用於下載本體，需自訂序列化者請自行序列化後以字串或Buffer交出)，fileSize須為安全非負整數且等於實際位元組數(伺服器據以寫Content-Length，串流實送不符時以錯誤中止回應並發error事件使前端失敗，不會把不完整檔案當成功；Buffer等可事前具體化者不符則直接回錯誤封包)，fileType須為合法標頭值；欄位缺漏或值非法一律回錯誤封包並發error事件，不會懸置或回500。fileSize為0之空檔以HTTP 200與Content-Length:0回應(不採hapi預設之204，否則瀏覽器下載管理器會將下載標記為取消)。下載回應帶Content-Encoding:identity而不壓縮，使Content-Length得以保留供前端計算下載進度。瀏覽器下載管理器路徑(downloadByManager=true)對同一fileId會觸發兩次download事件(第一次僅取檔名並銷毀串流)，每次皆須交出新串流。回傳之物件另帶ready屬性：Promise，供等待伺服器就緒而不必以固定毫秒等待。自建伺服器時，於已開始監聽(hapi之start完成)且建構期事件(以error事件通知之埠被占用、暫存資料夾無法建立、選項無效等)皆已派發之後resolve為true；啟動失敗時(失敗已以error事件通知)resolve為false。給予serverHapi時，於路由註冊完成且建構期事件皆已派發之後resolve(路由註冊失敗者為false)，伺服器之啟動仍由外部提供者擁有，不在其等待範圍。ready恆resolve、不reject，亦不影響stop；建構期事件於建構後以1ms計時器派發，故應用端須於建構後同步註冊error監聽器才收得到，而等ready之後再斷言建構期事件之數量不會有競態。回傳之物件另帶stop方法：其回傳promise供等待伺服器真正停止(`await wo.stop()`)，該promise恆resolve，停止失敗以error事件通知而不外拋(外部serverHapi模式見該參數之說明)。**應用端未註冊某事件之監聽器時，該事件之請求會立即以錯誤封包回應並發一則error事件**(不會等待一個不存在的回覆)；upload之上傳管線亦同：未註冊upload監聽器時，切片上傳與check-total-hash、check-slices-hash、merge-slices-push於寫入任何暫存檔之前即以錯誤封包回應，前端upload於第一個請求(check-total-hash)即收到錯誤並依retryUpload重試後失敗，不會先傳完整檔(上傳途中才移除監聽器者，已傳之切片留於暫存資料夾，可續傳)；merge-slices-get對已承接之工作(已儲存結果之重送、同一隊列在途之消費)不受影響。而註冊了監聽器卻未呼叫pm者屬呼叫端自身之疏漏，套件不代為偵測。錯誤回應一律為HTTP 200並以Return-Type:error標頭與錯誤封包表達，唯瀏覽器下載管理器所用之GET下載路由(dwgf)以非2xx狀態碼表達(權限403、參數400、應用端無法提供檔案404、應用端交出之內容不合契約500)，使瀏覽器顯示下載失敗而不把錯誤內容存成檔案。回前端之錯誤訊息不含伺服器路徑與底層細節，細節一律以error事件通知
+ * @returns {Object} 回傳事件物件，可監聽事件execute、upload、download、handler、error。upload事件之input為{from,filename,filenameSafe,path,token}：from為'merge-slices-get'(切片合併完成)或'check-total-hash'(整檔已存在之去重)，path為合併檔之伺服器絕對路徑；**filename為用戶端所給之原值、未經淨化、不可信**(可含路徑分隔符、`..`、各平台非法字元、保留裝置名，亦可為非字串)，供顯示或保留目錄結構(如瀏覽器webkitdirectory之相對路徑)；**filenameSafe**為其淨化值(只取最末路徑段、去除非法字元與保留裝置名，無可用檔名時為空字串)，應用端以filename組落地路徑前須自行驗證，或直接改用filenameSafe；token為發出該請求者之token(取自authorization標頭，來源同download事件，未帶或授權方案不符者為空字串)。**以檔案雜湊與大小即可對應到既有合併檔，應用端須以token反查身分決定是否受理**：收到upload事件不代表該請求者傳送過檔案內容。拒絕受理者宜以pm.resolve回覆表示拒絕之結果：pm.reject依重試原則視為暫時失敗，由前端重試，合併完成後並持續輪詢直到應用端接受。token為憑證，故設為不可列舉：以input.token取得，將整個input展開、JSON化、印出或回覆時皆不含它；取出後不宜寫入紀錄，亦不可隨pm之回覆交出(回覆會存入pathUploadTemp之狀態標記檔並回給前端)。**監聽器須為同步函數，不可為async函數、亦不可回傳promise**：事件派發依EventEmitter規範丟棄監聽器之回傳值，其rejection無人觀察，於nodejs即unhandledRejection而使整個行程崩潰；非同步結果一律以事件所帶之pm回覆(pm即本套件提供之回覆通道，監聽器不需要第二條)，寫法為`wo.on('upload', (input, pm) => { doWork().then(pm.resolve, pm.reject) })`。監聽器之同步拋錯則由套件攔截：以error事件通知，該請求以錯誤回應，不會使伺服器行程崩潰。execute與upload事件之回傳值須能序列化(不可含BigInt或循環參照，此類值會使整包無法編碼)，不能者回錯誤封包並發error事件；download事件須resolve物件{streamRead,filename,fileSize,fileType}：streamRead為非objectMode之可讀串流(Buffer、Uint8Array、字串、數值、布林、可JSON化物件亦可，後數者由套件以JSON.stringify具體化後交出，故route之json政策replacer/space/suffix不套用於下載本體，需自訂序列化者請自行序列化後以字串或Buffer交出)，fileSize須為安全非負整數且等於實際位元組數(伺服器據以寫Content-Length，串流實送不符時以錯誤中止回應並發error事件使前端失敗，不會把不完整檔案當成功；Buffer等可事前具體化者不符則直接回錯誤封包)，fileType須為合法標頭值；欄位缺漏或值非法一律回錯誤封包並發error事件，不會懸置或回500。fileSize為0之空檔以HTTP 200與Content-Length:0回應(不採hapi預設之204，否則瀏覽器下載管理器會將下載標記為取消)。下載回應帶Content-Encoding:identity而不壓縮，使Content-Length得以保留供前端計算下載進度。瀏覽器下載管理器路徑(downloadByManager=true)對同一fileId會觸發兩次download事件(第一次僅取檔名並銷毀串流)，每次皆須交出新串流。回傳之物件另帶ready屬性：Promise，供等待伺服器就緒而不必以固定毫秒等待。自建伺服器時，於已開始監聽(hapi之start完成)且建構期事件(以error事件通知之埠被占用、暫存資料夾無法建立、選項無效等)皆已派發之後resolve為true；啟動失敗時(失敗已以error事件通知)resolve為false。給予serverHapi時，於路由註冊完成且建構期事件皆已派發之後resolve(路由註冊失敗者為false)，伺服器之啟動仍由外部提供者擁有，不在其等待範圍。ready恆resolve、不reject，亦不影響stop；建構期事件於建構後以1ms計時器派發，故應用端須於建構後同步註冊error監聽器才收得到，而等ready之後再斷言建構期事件之數量不會有競態。回傳之物件另帶stop方法：其回傳promise供等待伺服器真正停止(`await wo.stop()`)，該promise恆resolve，停止失敗以error事件通知而不外拋(外部serverHapi模式見該參數之說明)。**應用端未註冊某事件之監聽器時，該事件之請求會立即以錯誤封包回應並發一則error事件**(不會等待一個不存在的回覆)；upload之上傳管線亦同：未註冊upload監聽器時，切片上傳與check-total-hash、check-slices-hash、merge-slices-push於寫入任何暫存檔之前即以錯誤封包回應，前端upload於第一個請求(check-total-hash)即收到錯誤並依retryUpload重試後失敗，不會先傳完整檔(上傳途中才移除監聽器者，已傳之切片留於暫存資料夾，可續傳)；merge-slices-get對已承接之工作(已儲存結果之重送、同一隊列在途之消費)不受影響。而註冊了監聽器卻未呼叫pm者屬呼叫端自身之疏漏，套件不代為偵測。錯誤回應一律為HTTP 200並以Return-Type:error標頭與錯誤封包表達，唯瀏覽器下載管理器所用之GET下載路由(dwgf)以非2xx狀態碼表達(權限403、參數400、應用端無法提供檔案404、應用端交出之內容不合契約500)，使瀏覽器顯示下載失敗而不把錯誤內容存成檔案。回前端之錯誤訊息不含伺服器路徑與底層細節，細節一律以error事件通知
  * @example
  *
  * import fs from 'fs'
@@ -744,7 +821,7 @@ function callApp(ev, evEmit, name, args, pm, funError) {
  *     port: 8080,
  *     apiName: 'api',
  *     pathStaticFiles: '.', //要存取專案資料夾下web.html, 故不能給dist
- *     sizeMsg: 100 * 1024 * 1024, //單次請求本體上限, 預設100mb, 適用於除切片(/slc)外之各API; 切片單次上限為sizeSlice, 大檔案總大小不受限, 請改用upload
+ *     sizeMsg: 100 * 1024 * 1024, //單次請求本體上限, 預設100mb, 適用於除切片(/slc)外之各API(上傳控制與下載請求另有較小之固定上限); 切片單次上限為sizeSlice, 大檔案總大小不受限, 請改用upload
  *     verifyConn: async ({ apiType, authorization, query, headers, req }) => {
  *         console.log('verifyConn', `apiType[${apiType}]`, `authorization[${authorization}]`)
  *         let token = w.strdelleft(authorization, 7) //刪除Bearer
@@ -797,11 +874,12 @@ function callApp(ev, evEmit, name, args, pm, funError) {
  *
  * })
  * wo.on('upload', (input, pm) => {
- *     console.log(`Server[port:${opt.port}]: upload`, input)
+ *     console.log(`Server[port:${opt.port}]: upload`, input.from, input.filename)
  *
  *     try {
- *         ms.push({ 'receive and return': input })
- *         let output = input
+ *         //input.token為上傳者之token, 供反查身分以決定是否受理; 為憑證故不回覆亦不印出
+ *         let output = { from: input.from, filename: input.filename, filenameSafe: input.filenameSafe, path: input.path }
+ *         ms.push({ 'receive and return': output })
  *         pm.resolve(output)
  *     }
  *     catch (err) {
@@ -927,16 +1005,26 @@ function WConverhpServer(opt = {}) {
         pathStaticFiles = 'dist'
     }
 
-    //pathUploadTemp
+    //pathUploadTemp, 寫入目標之選項(帳本 R26): 未給依預設 './uploadTemp'; 有給而無效者不建立亦不寫入任何資料夾並告知, 上傳相關路由(/slc、/ulctr)一律拒絕(見 refuseUpload) ——
+    //原本一律退回預設夾, 使用端指定之位置打錯型別(如 123、陣列、空白字串)時, 他人上傳之檔案靜默寫到工作目錄下, 而使用端以為在自己指定之處
     let pathUploadTemp = get(opt, 'pathUploadTemp')
-    if (!isestr(pathUploadTemp)) {
+    let bUploadTemp = true
+    if (pathUploadTemp === undefined || pathUploadTemp === null) {
         pathUploadTemp = './uploadTemp'
     }
+    else {
+        let errPath = chkPath(pathUploadTemp, 'pathUploadTemp', { nonBlank: true })
+        if (errPath !== '') {
+            errsOpt.push(`${errPath}, all upload requests will be rejected`)
+            bUploadTemp = false
+        }
+    }
+
     //errCreateTemp, 暫存資料夾建立失敗之原因; 於 evEmitDelay 定義後以建構期事件通知
     //why: wsemi 之 fsCreateFolder 以回傳 { error } 表達失敗而不拋, 原本丟棄回傳值 —— 建構期 0 則事件, 之後每一次上傳才各自失敗
     //(該路徑為既有檔案、無權限等; 實測第十輪 D7)。與埠被占同為啟動失敗, 依 JSDoc 以 error 事件通知而不拋出
     let errCreateTemp = ''
-    if (!fsIsFolder(pathUploadTemp)) {
+    if (bUploadTemp && !fsIsFolder(pathUploadTemp)) {
         let rc = fsCreateFolder(pathUploadTemp)
         if (haskey(rc, 'error')) {
             errCreateTemp = getErrorMessage(rc.error)
@@ -964,7 +1052,7 @@ function WConverhpServer(opt = {}) {
     }
     sizeSlice = cint(sizeSlice)
 
-    //sizeMsg, 單次請求本體上限, 適用於除切片(/slc)外之各API(/main、/ulctr、/dwgfn、/dw)
+    //sizeMsg, 單次請求本體上限, 適用於除切片(/slc)外之各API; 控制類路由(/ulctr、/dwgfn、/dw)另有較小之固定上限, 取兩者之小者
     //why: 此類請求須整包讀入記憶體再反序列化(/main實測記憶體約為本體5至6倍), 上限若給到遠超RAM之值(原為1tb), 單一請求即可令整個行程OOM;
     //切片(/slc)為串流直接落地不緩衝, 其單次上限為sizeSlice; 大檔本就應走切片上傳, 總大小不受此限制
     let sizeMsg = get(opt, 'sizeMsg')
@@ -972,6 +1060,12 @@ function WConverhpServer(opt = {}) {
         sizeMsg = 100 * 1024 * 1024 //100m
     }
     sizeMsg = cint(sizeMsg) //檢核與正規化須成對: ispint亦接受數字字串
+
+    //sizeMsgUpload, /ulctr 之本體上限; 最大者為 check-slices-hash 之切片雜湊清單, 每片約 36 位元組, 16MB 約 46 萬片, 以預設 sizeSlice(1MB)計約 450GB 之檔案
+    //sizeMsgDownload, /dw 與 /dwgfn 之本體上限; 本體只有 { fileId }
+    //兩者皆不大於 sizeMsg
+    let sizeMsgUpload = Math.min(sizeMsg, 16 * 1024 * 1024)
+    let sizeMsgDownload = Math.min(sizeMsg, 64 * 1024)
 
     //verifyConn, 存取控制選項(帳本 R26): 未給依預設全部放行; 有給但非函數者本套件之 API 一律拒絕並告知(errsOpt; 靜態檔不經 verifyConn, 不受影響)
     //why 不沿用其他選項之「無效取預設」: 本選項之預設是最寬鬆之值, 給錯(false、字串、物件)即退回全放行 —— 使用端以為設了關卡, 實際完全沒擋且 0 則事件;
@@ -1323,7 +1417,7 @@ function WConverhpServer(opt = {}) {
     //admit, 各路由之共同前置: 經 checkConn 呼叫 verifyConn, 未通過即回 permission denied(**不發 handler 事件**); 通過才發 handler 事件。回傳 null 代表放行, 各路由之參數檢核一律在其後
     //why 函數版而非 hapi route 級之 options.pre / options.ext(A 卷 §③-3.6(a) 允許但要求寫下理由): 兩者對本套件之保證等價(皆為 route 級, 不污染外部 serverHapi 之其他路由);
     //而 handler 內一行 `if (denied) return denied` 使「先驗權限 → 發 handler 事件 → 檢核參數」之順序於每條路由可直接讀出, 不需追 hapi 生命週期;
-    //且 pre 之 takeover 回應與串流型 payload(/main、/slc 之 output:'stream')之互動未經驗證, 不值得為此承擔。不用 server.ext: 那是伺服器層, 會套到外部 serverHapi 之其他路由
+    //且 pre 之 takeover 回應與串流型 payload(各 POST 路由之 output:'stream')之互動未經驗證, 不值得為此承擔。不用 server.ext: 那是伺服器層, 會套到外部 serverHapi 之其他路由
     let admit = async(req, ctx, spec, reply) => {
         let m = await checkConn({ apiType: spec.apiType, authorization: ctx.authorization, query: ctx.query, headers: ctx.headers, req })
         if (m !== true) {
@@ -1335,6 +1429,15 @@ function WConverhpServer(opt = {}) {
             query: ctx.query,
         })
         return null
+    }
+
+    //refuseUpload, 上傳相關路由(/slc, 與 /ulctr 之各 mode)於 pathUploadTemp 有給而無效時之拒絕(帳本 R26); 回傳 null 代表放行
+    //位於 admit 之後(未通過權限者不得知伺服器之設定狀態)、參數檢核之前(任何 mode 皆無夾可用, 含 merge-slices-get); /ulctr 另位於收完本體之後;
+    //固定訊息不含選項值; 逐請求不再發事件(建構期已告知一則, 與無效 verifyConn 之 permission denied 同一作法)
+    //以 param 回覆而標示 retryable:false: 只由伺服器建構參數之型別與字面於建構時決定, 不涉及權限(admit 已先判)、應用端、磁碟、網路, 同一伺服器重送必得同一結果(專案重試原則之例外, 與 sizeSlice、sizeMsg 同類);
+    //不標示者前端照 retryUpload 重試完才失敗(預設 10 次, 退避合計約 6.8 分)。暫存夾「建立失敗」屬磁碟狀態, 不經此處, 照常重試
+    let refuseUpload = (reply) => {
+        return bUploadTemp ? null : reply.param('upload is unavailable')
     }
 
     //requireListener, 上傳管線受理新工作之請求(/slc, 與 /ulctr 之 check-total-hash、check-slices-hash、merge-slices-push)於產生任何副作用前之接聽者判定(帳本 R12 之延伸, 第十二輪)。回傳 null 代表放行
@@ -1410,18 +1513,145 @@ function WConverhpServer(opt = {}) {
         return responseU8aStream(res, u8aOut, { returnType, returnMsg })
     }
 
-    //failPayload, parse:true 之路由(/ulctr、/dwgfn、/dw)本體解析失敗之處置: 由套件擁有, 回本套件之錯誤封包 + 一則事件, 而非 hapi 之裸 400
-    //why: JSDoc 承諾「錯誤回應一律為 HTTP 200 + 錯誤封包(唯 /dwgf 例外)」, 而 hapi 對 JSON 語法錯誤(截斷、中間層改寫)於路由前置階段回 400 且 handler 從未執行 ——
-    //前端收到無法解析之本體、兩端 0 則事件、client 照常重試(第十一輪 A1, A 卷實測 tmp/r11A_3_out.txt §D/§E)。
-    ///main 為 parse:false 自行解碼, 早於第四輪即回 invalid request packet + 一則事件(#26); 三條 parse:true 路由為同一規則之未套站點(帳本 R6)
-    //413(本體超過 maxBytes)原樣拋回: client 以狀態碼判定其為可證明不需重試, 該契約不變。解析失敗屬傳輸不穩, 依重試原則不標示 retryable
-    let failPayload = (spec) => {
-        return (req, h, err) => {
-            if (get(err, 'output.statusCode') === 413) {
-                throw err
+    //readBody, 收取請求本體至記憶體之唯一擁有者(/main 與三條控制類路由; /slc 為落檔, 另有其 receive); 只得於 admit 通過之後呼叫(帳本 R38)
+    //回 { ok: true, bb } 或 { ok: false, res }(超過 maxBytes 之 413); 接收失敗(如接收中斷線)發一則事件並向外拋出
+    let readBody = async(req, res, spec, maxBytes) => {
+
+        //receive
+        let receive = () => {
+
+            //pm
+            let pm = genPm()
+
+            //chunks
+            let chunks = []
+
+            //nReceived, 自行累計已收位元組
+            //why: hapi之maxBytes對output:'stream'僅於請求帶Content-Length時預判(實測), 無Content-Length之chunked本體會整包收進來,
+            //上限形同虛設; 故於此計數, 超限即停止接收、釋放已緩衝資料, 由下方比照hapi回413
+            let nReceived = 0
+            let bOver = false
+
+            let smw = new stream.Writable({
+                write(chunk, encoding, cb) {
+                    // console.log('smw receive payload', chunk)
+
+                    //check, 超限後不再緩衝, 但持續讀完剩餘本體(丟棄)而不destroy請求串流: destroy會使hapi視為請求中止而直接斷線, 413回不到前端;
+                    //讀完於end才回413, 記憶體仍受保護(不再累積), 且前端必收到明確回應
+                    nReceived += chunk.length
+                    if (nReceived > maxBytes) {
+                        chunks = []
+                        bOver = true
+                        cb()
+                        return
+                    }
+
+                    //push
+                    chunks.push(chunk)
+                    // console.log('chunk.length', chunk.length)
+
+                    //cb
+                    cb()
+
+                }
+            })
+
+            //finish
+            smw.on('finish', () => {
+                // console.log(`smw finish`)
+            })
+
+            //pipe
+            req.payload.pipe(smw)
+
+            //end
+            req.payload.on('end', () => {
+                // console.log(`req.payload end`)
+
+                //check, 超限者於此reject, 由下方回413
+                if (bOver) {
+                    pm.reject('payload too large')
+                    return
+                }
+
+                //bb
+                let bb = Buffer.concat(chunks)
+                // console.log('bb', bb, bb.length)
+
+                //clear, 釋放記憶體
+                chunks = []
+
+                //resolve
+                pm.resolve(bb)
+
+            })
+
+            //close
+            req.payload.on('close', () => {
+                // console.log(`req.payload close`)
+            })
+
+            //error
+            req.payload.on('error', (err) => {
+                diag(`${spec.api} req.payload err`, diag.brief(err), () => err) //同 checkConn: 預設只輸出類別與代碼
+                evEmit('error', `receive payload error: ${getErrorMessage(err)}`)
+                pm.reject(`receive payload error: ${getErrorMessage(err)}`)
+            })
+
+            //check, 前端於上方監聽註冊之前(admit 等待 verifyConn 期間)即已中斷: error/close 已於註冊前發過而不會再發, end 亦永不發生,
+            //不補判則 pm 永不 settle、handler 永不終結且 0 則事件(實測 tmp/r12/probe_abort_admit.mjs, 第十二輪 C 卷 ①-2)。屬帳本 R12「現在的狀態」, 註冊後同步判定即無時窗
+            if (req.payload.destroyed) {
+                evEmit('error', 'receive payload error: closed before receive')
+                pm.reject('receive payload error: closed before receive')
             }
-            evEmit('error', `invalid request packet for ${spec.api}: ${getErrorMessage(err)}`)
-            return replyOf(h, spec).packet('invalid request packet').takeover()
+
+            return pm
+        }
+
+        //receive
+        try {
+            return { ok: true, bb: await receive() }
+        }
+        catch (err) {
+
+            //check, 超過maxBytes(無Content-Length之本體由receive自行計數攔截), 比照hapi對有Content-Length者之處置回413,
+            //使前端不論送法皆收到同一種結果(Payload Too Large), 且不觸發應用端事件
+            if (err === 'payload too large') {
+                return { ok: false, res: res.response({ statusCode: 413, error: 'Request Entity Too Large', message: `Payload content length greater than maximum allowed: ${maxBytes}` }).code(413) }
+            }
+
+            //其餘(如接收中斷線)維持原行為向外拋出
+            throw err
+        }
+    }
+
+    //readControl, 三條控制類路由(/ulctr、/dwgfn、/dw)於 admit 通過之後取得請求物件: 收本體(readBody)→ 解析(parseControlPacket)
+    //回 { ok: true, inp } 或 { ok: false, res }; 無效封包由套件擁有處置: 一則事件 + 錯誤封包 invalid request packet, 與 /main 相同(帳本 R6), 屬傳輸不穩故不標示 retryable
+    let readControl = async(req, res, ctx, spec, reply, maxBytes) => {
+        let rb = await readBody(req, res, spec, maxBytes)
+        if (!rb.ok) {
+            return rb
+        }
+        let rp = parseControlPacket(rb.bb, ctx.headers)
+        if (!rp.ok) {
+            evEmit('error', `invalid request packet for ${spec.api}: ${rp.reason}`)
+            return { ok: false, res: reply.packet('invalid request packet') }
+        }
+        return rp
+    }
+
+    //payloadOf, 三條控制類路由之 hapi 本體設定: 不得由 hapi 於 handler 之前讀入、解壓或解析(帳本 R38), 故同 /main 以未讀取之串流交給 handler
+    //  maxBytes: 帶 Content-Length 而超過者由 hapi 只憑標頭回 413(本體丟棄而不緩衝, client 以狀態碼判定不需重試); 不帶者由 readBody 計數
+    //  override: 使 hapi 不解讀請求之 Content-Type(不合格式時 hapi 於 verifyConn 之前即回裸 400), 改由 parseControlPacket 於驗證後判定
+    //  failAction: 明給 hapi 之預設, 使上述 413 不受外部 serverHapi 之 routes.payload 設定影響
+    let payloadOf = (maxBytes) => {
+        return {
+            maxBytes,
+            timeout: false, //避免請求未完成時中斷
+            output: 'stream',
+            parse: false,
+            override: 'application/json',
+            failAction: 'error',
         }
     }
 
@@ -1456,117 +1686,15 @@ function WConverhpServer(opt = {}) {
                 return denied
             }
 
-            //receive
-            let receive = () => {
-
-                //pm
-                let pm = genPm()
-
-                //chunks
-                let chunks = []
-
-                //nReceived, 自行累計已收位元組
-                //why: hapi之maxBytes對output:'stream'僅於請求帶Content-Length時預判(實測), 無Content-Length之chunked本體會整包收進來,
-                //上限形同虛設; 故於此計數, 超限即停止接收、釋放已緩衝資料, 由handler比照hapi回413
-                let nReceived = 0
-                let bOver = false
-
-                let smw = new stream.Writable({
-                    write(chunk, encoding, cb) {
-                        // console.log('smw receive payload', chunk)
-
-                        //check, 超限後不再緩衝, 但持續讀完剩餘本體(丟棄)而不destroy請求串流: destroy會使hapi視為請求中止而直接斷線, 413回不到前端;
-                        //讀完於end才回413, 記憶體仍受保護(不再累積), 且前端必收到明確回應
-                        nReceived += chunk.length
-                        if (nReceived > sizeMsg) {
-                            chunks = []
-                            bOver = true
-                            cb()
-                            return
-                        }
-
-                        //push
-                        chunks.push(chunk)
-                        // console.log('chunk.length', chunk.length)
-
-                        //cb
-                        cb()
-
-                    }
-                })
-
-                //finish
-                smw.on('finish', () => {
-                    // console.log(`smw finish`)
-                })
-
-                //pipe
-                req.payload.pipe(smw)
-
-                //end
-                req.payload.on('end', () => {
-                    // console.log(`req.payload end`)
-
-                    //check, 超限者於此reject, 由handler回413
-                    if (bOver) {
-                        pm.reject('payload too large')
-                        return
-                    }
-
-                    //bb
-                    let bb = Buffer.concat(chunks)
-                    // console.log('bb', bb, bb.length)
-
-                    //clear, 釋放記憶體
-                    chunks = []
-
-                    //resolve
-                    pm.resolve(bb)
-
-                })
-
-                //close
-                req.payload.on('close', () => {
-                    // console.log(`req.payload close`)
-                })
-
-                //error
-                req.payload.on('error', (err) => {
-                    diag(`apiMain req.payload err`, diag.brief(err), () => err) //同 checkConn: 預設只輸出類別與代碼
-                    evEmit('error', `receive payload error: ${getErrorMessage(err)}`)
-                    pm.reject(`receive payload error: ${getErrorMessage(err)}`)
-                })
-
-                //check, 前端於上方監聽註冊之前(admit 等待 verifyConn 期間)即已中斷: error/close 已於註冊前發過而不會再發, end 亦永不發生,
-                //不補判則 pm 永不 settle、handler 永不終結且 0 則事件(實測 tmp/r12/probe_abort_admit.mjs, 第十二輪 C 卷 ①-2)。屬帳本 R12「現在的狀態」, 註冊後同步判定即無時窗
-                if (req.payload.destroyed) {
-                    evEmit('error', 'receive payload error: closed before receive')
-                    pm.reject('receive payload error: closed before receive')
-                }
-
-                return pm
+            //rb, 收取本體(見 readBody)
+            let rb = await readBody(req, res, spec, sizeMsg)
+            if (!rb.ok) {
+                return rb.res
             }
-
-            //receive
-            let bbInp = null
-            try {
-                bbInp = await receive()
-            }
-            catch (err) {
-
-                //check, 超過sizeMsg(無Content-Length之本體由receive自行計數攔截), 比照hapi對有Content-Length者之處置回413,
-                //使前端不論送法皆收到同一種結果(Payload Too Large), 且不觸發execute事件
-                if (err === 'payload too large') {
-                    return res.response({ statusCode: 413, error: 'Request Entity Too Large', message: `Payload content length greater than maximum allowed: ${sizeMsg}` }).code(413)
-                }
-
-                //其餘(如接收中斷線)維持原行為向外拋出
-                throw err
-            }
-            // console.log('bbInp', bbInp)
+            // console.log('rb.bb', rb.bb)
 
             //u8aInp
-            let u8aInp = new Uint8Array(bbInp)
+            let u8aInp = new Uint8Array(rb.bb)
             // console.log('u8aInp', u8aInp)
 
             //u8arr2obj, 以嚴格模式取狀態並檢核請求封包之形狀
@@ -1594,14 +1722,7 @@ function WConverhpServer(opt = {}) {
         path: `/${apiName}/ulctr`,
         method: 'POST',
         options: {
-            payload: {
-                maxBytes: sizeMsg, //控制用JSON(含check-slices-hash之各切片雜湊清單, 每片約36byte), parse:true整包讀入記憶體, 與/main共用上限(預設100mb, 約對應2.7tb檔案), 原為1tb形同無上限
-                maxParts: 1000 * 1000 * 1000, //預設為1000, 給予3次方
-                timeout: false, //避免請求未完成時中斷
-                // output: 'stream',
-                parse: true, //前端送obj過來須自動解析
-                failAction: failPayload(routeSpec.ulctr), //解析失敗回套件錯誤封包(見 failPayload)
-            },
+            payload: payloadOf(sizeMsgUpload), //驗證後才收本體(見 payloadOf)
             timeout: {
                 server: false, //關閉伺服器超時
                 socket: false, //關閉socket超時
@@ -1620,8 +1741,20 @@ function WConverhpServer(opt = {}) {
                 return denied
             }
 
-            //mode, 從payload接收
-            let mode = get(req, 'payload.mode', '')
+            //inp, 驗證通過後才收取並解析本體(見 readControl)
+            let rc = await readControl(req, res, ctx, spec, reply, sizeMsgUpload)
+            if (!rc.ok) {
+                return rc.res
+            }
+
+            //refuseUpload, 位於收完本體之後: 回應時本體已讀完, 連線得以沿用
+            let refusedTemp = refuseUpload(reply)
+            if (refusedTemp) {
+                return refusedTemp
+            }
+
+            //mode, 從本體接收
+            let mode = get(rc.inp, 'mode', '')
 
             //check
             if (mode !== 'check-total-hash' && mode !== 'check-slices-hash' && mode !== 'merge-slices-push' && mode !== 'merge-slices-get') {
@@ -1631,7 +1764,7 @@ function WConverhpServer(opt = {}) {
             }
 
             //fileHash, 從payload接收
-            let fileHash = get(req, 'payload.fileHash', '')
+            let fileHash = get(rc.inp, 'fileHash', '')
             // console.log(mode, 'fileHash', fileHash)
 
             //check, fileHash會參與pathUploadTemp下之路徑組裝, 須為安全識別字(英數字), 否則可 ../ 逸出資料夾
@@ -1642,7 +1775,7 @@ function WConverhpServer(opt = {}) {
 
             //chunkTotal, 從payload接收, 僅merge-slices-push使用
             //check, chunkTotal決定mergeSlices配置路徑陣列之長度, 須為正整數; 巨大值另由mergeSlices逐片確認存在(缺片即停)兜底, 不會依此值無上限配置而耗盡記憶體
-            let chunkTotal = get(req, 'payload.chunkTotal', '')
+            let chunkTotal = get(rc.inp, 'chunkTotal', '')
             if (mode === 'merge-slices-push') {
                 if (!ispint(chunkTotal)) {
                     // console.log('invalid chunkTotal in payload')
@@ -1668,7 +1801,7 @@ function WConverhpServer(opt = {}) {
             //就地淨化會刪掉合法資料 —— a:b.txt 於 Linux 合法、瀏覽器 webkitdirectory 之 docs/2024/report.pdf 會只剩 report.pdf 且應用端無從得知目錄曾存在。
             //對標 multer: originalname 原樣且明載不可信, 另給 filename。本套件對另一方向(伺服器交出之檔名, client 之 downloadStream)則就地淨化 ——
             //因為那個值是套件自己要拿去 path.resolve 落地的; 誰要用它, 誰淨化(帳本 R19)
-            let filename = get(req, 'payload.filename', '')
+            let filename = get(rc.inp, 'filename', '')
             let filenameSafe = sanitizeFilename(filename, '')
 
             //throwIfWorkerError, checkTotalHash與checkSlicesHash以回傳 { error } 表達失敗而非拋錯, 未檢核即會被當成功回給前端
@@ -1723,7 +1856,7 @@ function WConverhpServer(opt = {}) {
                 if (mode === 'check-total-hash') {
 
                     //fileSize, 從payload接收
-                    let fileSize = get(req, 'payload.fileSize', '')
+                    let fileSize = get(rc.inp, 'fileSize', '')
                     // console.log(mode, 'fileSize', fileSize)
 
                     //checkTotalHash
@@ -1740,12 +1873,12 @@ function WConverhpServer(opt = {}) {
                     if (out.bAllHash) {
 
                         //ri
-                        let ri = {
+                        let ri = withToken({
                             from: 'check-total-hash',
                             filename,
                             filenameSafe,
                             path: out.path, //out.path使用path.resolve為絕對路徑
-                        }
+                        }, ctx.token)
 
                         //procUpload
                         // console.log('procUpload start')
@@ -1770,7 +1903,7 @@ function WConverhpServer(opt = {}) {
                 else if (mode === 'check-slices-hash') {
 
                     //fileSliceHashs, 從payload接收
-                    let fileSliceHashs = get(req, 'payload.fileSliceHashs', [])
+                    let fileSliceHashs = get(rc.inp, 'fileSliceHashs', [])
                     // console.log(mode, 'fileSliceHashs', fileSliceHashs)
 
                     //checkSlicesHash
@@ -1798,19 +1931,19 @@ function WConverhpServer(opt = {}) {
                 else if (mode === 'merge-slices-get') {
 
                     //queueId, 從payload接收
-                    let queueId = get(req, 'payload.queueId', '')
+                    let queueId = get(rc.inp, 'queueId', '')
                     // console.log(mode, 'queueId', queueId)
 
                     //mmg.get, 狀態判定與消費(呼叫應用端upload事件)皆於managerMergeSlices內依其檔頭狀態表處理, 此處只提供消費函數與記錄函數並組回應;
                     //首次消費之結果會落地, 同一queueId之重送(回應遺失、逾時)直接回儲存之結果而不再呼叫應用端; 應用端拒絕值由mmg.get原樣向外拋, 經procCore之catch成為error封包送回前端(依重試原則由前端重送)
                     let r = await mmg.get(queueId, pathUploadTemp, {
                         funConsume: async(fp) => {
-                            return await procUpload({
+                            return await procUpload(withToken({
                                 from: 'merge-slices-get',
                                 filename,
                                 filenameSafe,
                                 path: fp, //fp使用path.resolve為絕對路徑
-                            })
+                            }, ctx.token))
                         },
                         funLog: (msg) => {
                             evEmit('error', msg)
@@ -1867,7 +2000,7 @@ function WConverhpServer(opt = {}) {
             let spec = routeSpec.slc
             let reply = replyOf(res, spec)
             let ctx = ctxOf(req, spec)
-            let denied = await admit(req, ctx, spec, reply)
+            let denied = await admit(req, ctx, spec, reply) || refuseUpload(reply)
             if (denied) {
                 return denied
             }
@@ -1899,12 +2032,33 @@ function WConverhpServer(opt = {}) {
                 return refused
             }
 
-            //pathFileChunk
+            //pathFileChunk, 切片之正式名: 只由「本請求之暫存名收妥 → 改名」產生, 存在即為某次已收妥之完整切片
             let pathFileChunk = path.resolve(pathUploadTemp, `${packageId}_${chunkIndex}`)
             // console.log('pathFileChunk', pathFileChunk)
 
-            //streamWrite
-            let streamWrite = fs.createWriteStream(pathFileChunk)
+            //pathFileTemp, 本請求專用之暫存名: 收妥後才改名為正式名, 中斷、超限、寫入失敗只刪自己之暫存檔(帳本 R37)
+            //why: packageId 即整檔雜湊, 兩人(或同一人兩個分頁)同時上傳同一檔時共用同一正式名; 原直接寫入正式名, 後到者開檔即截斷前者已完成之片, 任一方中斷即刪掉他方已完成之片, 他方合併必失敗
+            //命名: 不得以 <packageId>_ 起首(checkTotalHash、checkSlicesHash 以此前綴掃描切片), 亦不得與 <fileHash>.merging/.done/.error/.q<隊列>.ro 相撞;
+            //「-」不在 isSafeId 之字集內, 故 slc- 不可能為任何 packageId 之前綴; 末段為每次請求之隨機識別
+            let pathFileTemp = path.resolve(pathUploadTemp, `slc-${packageId}_${chunkIndex}-${genID()}.tmp`)
+
+            //streamWrite, 以排他(wx)建立: 同名已存在即失敗而非截斷他方之檔; bOpened 為確由本請求建立者, 只刪自己建立者
+            let streamWrite = fs.createWriteStream(pathFileTemp, { flags: 'wx' })
+            let bOpened = false
+            streamWrite.on('open', () => {
+                bOpened = true
+            })
+
+            //removeTemp, 刪除本請求之暫存檔(須待 fd 關閉後呼叫, 否則 Windows 下會 EBUSY); 刪不掉只記錄 —— 暫存名唯一, 殘留不影響任何切片, 由應用端依修改時間清理(見 opt.pathUploadTemp 之 JSDoc)
+            let removeTemp = () => {
+                if (!bOpened) {
+                    return
+                }
+                retryOnBusy(() => fs.promises.unlink(pathFileTemp))
+                    .catch((err) => {
+                        diag(`apiUploadSlice remove temp err`, { ...diag.brief(err), chunkNo: chunkIndex + 1, chunkTotal }, () => ({ packageId, err }))
+                    })
+            }
 
             //receive
             let receive = () => {
@@ -1934,30 +2088,47 @@ function WConverhpServer(opt = {}) {
                 //「done」須代表切片已交給 OS(fd 已關; 非持久化, 無 fsync)—— 與帳本 R18「完成標記須證明其所指之內容」同族
                 //why 以 writableFinished 作肯定式證明而非列舉 bOver/bWriteErr/bAbort 之否定式(B 卷 §③-3.1): 被 destroy() 中斷者其 writableFinished 恆為假, 日後新增中斷路徑亦不需改此守衛;
                 //bEnded 必早於 close: pipe 之 onend 與本路由之 end 監聽於同一次 emit 內同步執行, 而 finish/close 至少要到下一個 tick(兩份複審各自推導)
+                //
+                //判定成立後以改名發布為正式名, **改名成功才回 done**: 改名於同一資料夾內為原子操作, 正式名於任何時點皆為完整切片(他方同時上傳同一檔者內容相同, 後到者覆蓋為同內容)
+                //目標正被讀取(合併或驗證切片之 worker, 或防毒、索引)時 Windows 回 EPERM, 由 retryOnBusy 以計時器等待重試, 不阻塞事件迴圈; 用盡即走寫入失敗之同一路徑(failWrite), 由前端之切片重試接手
+                //目標為資料夾者同樣回 EPERM 而永遠不會成功, 不重試
+                //等待期間前端斷線: 本體已收完(bEnded), onAbort 不處理而照常發布 —— 切片完整可供續傳, 0 則事件; pm 必於發布成敗後落定而不懸置
                 let done = () => {
                     if (!bEnded || streamWrite.writableFinished !== true) {
                         return
                     }
+                    retryOnBusy(() => fs.promises.rename(pathFileTemp, pathFileChunk), { canRetry: () => !fsIsFolder(pathFileChunk) })
+                        .then(() => {
 
-                    //setTimeout, 切片上傳添加延遲處理, 避免佔滿伺服器CPU與流量
-                    setTimeout(() => {
-                        pm.resolve(`chunk[${chunkIndex + 1}/${chunkTotal}] of packageId[${packageId}] done`)
-                    }, delayForSlice)
+                            //setTimeout, 切片上傳添加延遲處理, 避免佔滿伺服器CPU與流量
+                            setTimeout(() => {
+                                pm.resolve(`chunk[${chunkIndex + 1}/${chunkTotal}] of packageId[${packageId}] done`)
+                            }, delayForSlice)
+                        })
+                        .catch((err) => {
+                            failWrite(err)
+                            removeTemp()
+                        })
+                }
+
+                //failWrite, 切片未能落地(寫入串流出錯, 或收妥後改名失敗)之唯一處置: 一則事件(含底層訊息)、reject 固定訊息(不含路徑)
+                let failWrite = (err) => {
+                    bWriteErr = true
+                    diag(`apiUploadSlice streamWrite err`, { ...diag.brief(err), chunkNo: chunkIndex + 1, chunkTotal }, () => ({ packageId, err })) //packageId 為請求端給之識別, 不入預設輸出(規格 D2), 隨細節交出
+                    evEmit('error', `write chunk[${chunkIndex + 1}/${chunkTotal}] of packageId[${packageId}] error: ${getErrorMessage(err)}`)
+                    pm.reject(`write chunk[${chunkIndex + 1}/${chunkTotal}] of packageId[${packageId}] error`)
                 }
                 streamWrite.on('error', (err) => {
                     if (bWriteErr || bOver || bAbort) {
                         return
                     }
-                    bWriteErr = true
                     req.payload.unpipe(streamWrite)
                     req.payload.resume() //持續讀完剩餘本體, 使錯誤回應能回到前端
-                    diag(`apiUploadSlice streamWrite err`, { ...diag.brief(err), chunkNo: chunkIndex + 1, chunkTotal }, () => ({ packageId, err })) //packageId 為請求端給之識別, 不入預設輸出(規格 D2), 隨細節交出
-                    evEmit('error', `write chunk[${chunkIndex + 1}/${chunkTotal}] of packageId[${packageId}] error: ${getErrorMessage(err)}`)
-                    pm.reject(`write chunk[${chunkIndex + 1}/${chunkTotal}] of packageId[${packageId}] error`)
+                    failWrite(err)
                 })
                 streamWrite.on('close', () => {
                     if (bOver || bWriteErr || bAbort) {
-                        fsDeleteFile(pathFileChunk) //待fd關閉(close)後才刪, 否則Windows下會EBUSY; 檔案不存在視為成功且不拋錯; 寫入失敗與中斷者亦清除殘留之不完整切片
+                        removeTemp() //待fd關閉(close)後才刪, 否則Windows下會EBUSY; 只刪本請求之暫存檔, 不碰正式名(可能為他方已完成之切片)
                         return
                     }
                     done()
@@ -2079,14 +2250,7 @@ function WConverhpServer(opt = {}) {
         path: `/${apiName}/dwgfn`,
         method: 'POST',
         options: {
-            payload: {
-                maxBytes: sizeMsg, //控制用JSON({fileId}), parse:true整包讀入記憶體, 與/main共用上限, 原為1tb形同無上限
-                maxParts: 1000 * 1000 * 1000, //預設為1000, 給予3次方
-                timeout: false, //避免請求未完成時中斷
-                // output: 'stream',
-                parse: true, //前端送obj過來須自動解析
-                failAction: failPayload(routeSpec.dwgfn), //解析失敗回套件錯誤封包(見 failPayload)
-            },
+            payload: payloadOf(sizeMsgDownload), //驗證後才收本體(見 payloadOf)
             timeout: {
                 server: false, //關閉伺服器超時
                 socket: false, //關閉socket超時
@@ -2105,8 +2269,14 @@ function WConverhpServer(opt = {}) {
                 return denied
             }
 
-            //fileId, 從payload接收
-            let fileId = get(req, 'payload.fileId', '')
+            //rc, 驗證通過後才收取並解析本體(見 readControl)
+            let rc = await readControl(req, res, ctx, spec, reply, sizeMsgDownload)
+            if (!rc.ok) {
+                return rc.res
+            }
+
+            //fileId, 從本體接收
+            let fileId = get(rc.inp, 'fileId', '')
             // console.log('fileId', fileId)
 
             //check
@@ -2261,14 +2431,7 @@ function WConverhpServer(opt = {}) {
         path: `/${apiName}/dw`,
         method: 'POST',
         options: {
-            payload: {
-                maxBytes: sizeMsg, //控制用JSON({fileId}), parse:true整包讀入記憶體, 與/main共用上限, 原為1tb形同無上限
-                maxParts: 1000 * 1000 * 1000, //預設為1000, 給予3次方
-                timeout: false, //避免請求未完成時中斷
-                // output: 'stream',
-                parse: true, //前端送obj過來須自動解析
-                failAction: failPayload(routeSpec.dw), //解析失敗回套件錯誤封包(見 failPayload)
-            },
+            payload: payloadOf(sizeMsgDownload), //驗證後才收本體(見 payloadOf)
             timeout: {
                 server: false, //關閉伺服器超時
                 socket: false, //關閉socket超時
@@ -2295,8 +2458,14 @@ function WConverhpServer(opt = {}) {
                 return denied
             }
 
-            //fileId, 從payload接收
-            let fileId = get(req, 'payload.fileId', '')
+            //rc, 驗證通過後才收取並解析本體(見 readControl)
+            let rc = await readControl(req, res, ctx, spec, reply, sizeMsgDownload)
+            if (!rc.ok) {
+                return rc.res
+            }
+
+            //fileId, 從本體接收
+            let fileId = get(rc.inp, 'fileId', '')
             // console.log('fileId', fileId)
 
             //check

@@ -149,8 +149,9 @@ describe('api-sliceAbort', function() {
             assert.strict.deepEqual(t.ws.closed, true, `${path.basename(t.path)}: ${stateOf(t.ws)}`)
             assert.strict.deepEqual(t.ws.fd, null, `${path.basename(t.path)}: ${stateOf(t.ws)}`)
 
-            //不完整切片須刪除(修正前: 殘留 3000 bytes)
+            //不完整切片須刪除(修正前: 殘留 3000 bytes), 亦不得成為正式名之切片(2026-12-22 起寫入串流之路徑為該次請求之暫存名, 見 api-sliceParallel)
             assert.strict.deepEqual(fs.existsSync(t.path), false, t.path)
+            assert.strict.deepEqual(fs.existsSync(path.resolve(pathUploadTemp, `${packageId}_${i}`)), false, `${packageId}_${i}`)
 
             //每個切片恰一則 error 事件(修正前: handler 與 catch 各一則, 共兩則相同訊息)
             let ks = errs.filter((v) => typeof v === 'string' && v.indexOf(`receive chunk[${i + 1}/${chunkTotal}] of packageId[${packageId}] error`) === 0)
@@ -176,9 +177,12 @@ describe('api-sliceAbort', function() {
         await w.waitFun(() => tracked.length >= 2 && tracked.every((t) => t.ws.closed === true), { timeInterval: 10, attemptNum: 3000 })
 
         assert.strict.deepEqual(tracked.length, 2)
-        for (let t of tracked) {
+        for (let i = 0; i < 2; i++) {
+            let t = tracked[i]
             assert.strict.deepEqual(t.ws.closed, true, stateOf(t.ws))
-            assert.strict.deepEqual(fs.statSync(t.path).size, body.length)
+            //2026-12-22 起寫入串流之路徑為該次請求之暫存名, 收妥後改名為正式名: 大小改驗正式名, 並驗暫存名不殘留
+            assert.strict.deepEqual(fs.statSync(path.resolve(pathUploadTemp, `${packageId}_${i}`)).size, body.length)
+            assert.strict.deepEqual(fs.existsSync(t.path), false, t.path)
         }
         assert.strict.deepEqual(errs, [])
     })

@@ -26,6 +26,9 @@ describe('api-verifyConnError', function() {
     //errs, 記錄伺服器 error 事件
     let errs = []
 
+    //seen, 記錄 verifyConn 每次收到之輸入
+    let seen = []
+
     //parse, 解析本套件之 octet-stream 回應
     let parse = async(r) => {
         let bb = Buffer.from(await r.arrayBuffer())
@@ -68,7 +71,9 @@ describe('api-verifyConnError', function() {
             apiName: 'api',
             pathStaticFiles: '.',
             pathUploadTemp: './test/_tmp/uploadTemp-api-verifyConnError',
-            verifyConn: async({ headers }) => {
+            verifyConn: async(input) => {
+                let { headers } = input
+                seen.push(input)
                 let mode = (headers && headers['x-verify-mode']) || '' //不可用 w.get, wsemi 無此函式, 會讓 verifyConn 一律拋錯而使測試空過
                 if (mode === 'throw') {
                     throw new Error('verifyConn threw')
@@ -127,6 +132,17 @@ describe('api-verifyConnError', function() {
         //六個路由都須真的走到授權之後(handler 事件僅於放行後 emit), 且各路由之 handler 標籤須正確(應用端靠它分辨路由), 不得有任何 error 事件
         assert.strict.deepEqual([...handled].sort(), routes().map((rt) => rt.api).sort())
         assert.strict.deepEqual(errs, [])
+    })
+
+    it('六個路由之 verifyConn 皆收到該次請求之 apiType、權杖、標頭與原始請求物件 req(應用端可據 req 取來源位址等)', async function() {
+        for (let rt of routes()) {
+            seen = []
+            await call(rt, 'ok')
+            assert.strict.deepEqual(seen.length, 1, rt.name)
+            let v = seen[0]
+            assert.strict.deepEqual([v.apiType, v.authorization, v.headers['x-verify-mode']], [rt.apiType, 'Bearer t', 'ok'], rt.name) //authorization 為標頭原樣(含授權方案前綴); /dwgf 之權杖走 query, 由套件合成為同一形狀
+            assert.strict.deepEqual([v.req.path, v.req.method, v.req.info.remoteAddress], [new URL(rt.url).pathname, rt.method.toLowerCase(), '127.0.0.1'], rt.name)
+        }
     })
 
 })

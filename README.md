@@ -54,7 +54,7 @@ let opt = {
     port: 8080,
     apiName: 'api',
     pathStaticFiles: '.', //要存取專案資料夾下web.html, 故不能給dist
-    sizeMsg: 100 * 1024 * 1024, //單次請求本體上限, 預設100mb, 適用於除切片(/slc)外之各API; 切片單次上限為sizeSlice, 大檔案總大小不受限, 請改用upload
+    sizeMsg: 100 * 1024 * 1024, //單次請求本體上限, 預設100mb, 適用於除切片(/slc)外之各API(上傳控制與下載請求另有較小之固定上限); 切片單次上限為sizeSlice, 大檔案總大小不受限, 請改用upload
     verifyConn: async ({ apiType, authorization, headers, query }) => {
         console.log('verifyConn', `apiType[${apiType}]`, `authorization[${authorization}]`)
         let token = w.strdelleft(authorization, 7) //刪除Bearer
@@ -107,11 +107,12 @@ wo.on('execute', (func, input, pm) => {
 
 })
 wo.on('upload', (input, pm) => {
-    console.log(`Server[port:${opt.port}]: upload`, input)
+    console.log(`Server[port:${opt.port}]: upload`, input.from, input.filename)
 
     try {
-        ms.push({ 'receive and return': input })
-        let output = input
+        //input.token為上傳者之token, 供反查身分以決定是否受理; 為憑證故不回覆亦不印出
+        let output = { from: input.from, filename: input.filename, filenameSafe: input.filenameSafe, path: input.path }
+        ms.push({ 'receive and return': output })
         pm.resolve(output)
     }
     catch (err) {
@@ -422,6 +423,19 @@ let wo = new WConverhpClient({
     },
 })
 ```
+
+## Breaking changes
+Versions after 2.1.85. For everything the client of this package sends, the wire format (routes, headers, status codes, shapes of requests and responses), the event names and the default slice size, delays and retry counts are unchanged, so clients and servers of both sides of this change work together.
+
+* **Names of the temporary slice files (server)**: while a slice is being received, it is written to `slc-<packageId>_<chunkIndex>-<unique id>.tmp` inside `pathUploadTemp`, and it is renamed to `<packageId>_<chunkIndex>` before the server replies with success. An interrupted, oversized or failed request removes only its own temporary file, so a slice which was already received stays usable when the same slice is sent again. If you clean `pathUploadTemp` by yourself, include old `slc-*.tmp` files (they are left when the process was killed while receiving, or when another program kept the file open for longer than the retries) and do not remove recent ones.
+* **Downloads in nodejs replace the target file atomically (client)**: the content is written to `w-conver-hapi-<unique id>.tmp` in `fdDownload` and renamed to the final name after everything is received. When the download fails or is aborted, an existing file of the same name keeps its old content. If the target file is kept open by another process on Windows, the rename is retried for about 3 seconds and then the attempt fails (it is retried according to `retryDownload`, and finally rejected) with the old file intact; earlier versions overwrote the opened file in place. A target which exists and is not a regular file is rejected.
+* **An invalid `fdDownload` is rejected at once**: a value which is not a string, is empty or blank, or contains a NUL character gives `invalid fdDownload for download in nodejs` without sending a request.
+* **An invalid `pathUploadTemp` no longer falls back to `./uploadTemp` (server)**: when `pathUploadTemp` is given but is not a string, is empty or blank, or contains a NUL character, the server emits one `error` event at construction, creates no folder, and answers every upload request with `upload is unavailable` (marked as not retryable, so the client fails at once). The other functions (execute, download) keep working. Omitting `pathUploadTemp` (or giving `undefined` or `null`) still uses `./uploadTemp`.
+* **More file names are rewritten to safe names**: Windows reserved device names followed by spaces before the extension (`NUL .txt`), `COM0`, `LPT0`, `CONIN$`, `CONOUT$`, superscript digits (`COM¹`) and unpaired surrogates are now sanitized too.
+* **`verifyConn` runs before the request body is read, on every route (server)**: the upload-control route (`ulctr`) and the two download-request routes (`dwgfn`, `dw`) used to read and parse the body first; now they work like the main and slice routes. Three things follow. `req.payload` given to `verifyConn` is an unread stream on these routes too (it was the parsed object), so decide by the headers or the query and do not read the body. A request which `verifyConn` refuses always gets `permission denied` and never causes an `error` event, even when its body is invalid. A request which passes and has an invalid body now emits a `handler` event before the `error` event.
+* **Fixed body limits on these three routes (server)**: the limit is the smaller of `sizeMsg` and 16 MB for `ulctr`, and the smaller of `sizeMsg` and 64 KB for `dwgfn` and `dw`; a larger body gets status 413 as before. The largest `ulctr` body is the list of slice hashes, about 36 bytes for each slice, so 16 MB is enough for a file of about 450 GB with the default `sizeSlice` of 1 MB. For larger files, increase `sizeSlice` on both sides.
+* **Only plain JSON objects are accepted on these three routes (server)**: a compressed body (any `Content-Encoding` other than `identity`), a `Content-Type` which is not JSON (`application/json`, `application/<name>+json`, or no `Content-Type` at all, are accepted), an empty body, and a JSON value which is not an object now get `invalid request packet`. The client of this package never sends such requests; only requests which you build by yourself are affected.
+* **The input of the `upload` event has a new field `token` (server)**: it is the token of the request, the same as in the `download` event. A file which is already merged on the server can be matched by its hash and size alone, without sending its content, so look up the user by `token` in your `upload` listener and decide whether to accept the upload. To refuse an upload for good, resolve with a value which says so: a rejection is treated as a temporary failure and is retried by the client, and after merging the client keeps asking until the upload is accepted (this behavior is not new). The token is a credential, so the field is not enumerable: read it as `input.token`; it is not included when you spread, print or serialize the whole input, so a listener which resolves the input as the output keeps working and does not store the token (the output is stored in `pathUploadTemp` and is sent back to the client). Do not print the token or put it into the output by yourself.
 
 ## Testing
 `npm test` runs the unit, api and e2e tests. The e2e tests drive a headless Chromium through [w-playwright](https://www.npmjs.com/package/w-playwright) (a dev dependency; this package depends on neither `playwright` nor `playwright-core` directly), and the browser is always started by `wpw.launchChromium`:

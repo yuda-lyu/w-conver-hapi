@@ -35,6 +35,23 @@ describe('unit-pathSafety', function() {
             ['nul.txt', '_nul.txt', '保留裝置名不論副檔名與大小寫'],
             ['COM1.log', '_COM1.log', 'COM1'],
             ['console.txt', 'console.txt', '非保留名不動'],
+
+            //2026-12-22 起替換與裝置名判定取自 wsemi 之 sanitizeFileName, 下列為因而更嚴者(自寫版原樣放行)
+            ['NUL .txt', '_NUL .txt', '保留裝置名後接空白再接副檔名(Windows 去除空白後仍為裝置)'],
+            ['COM0', '_COM0', 'COM0'],
+            ['LPT0.txt', '_LPT0.txt', 'LPT0'],
+            ['CONIN$', '_CONIN$', '主控台輸入'],
+            ['conout$.txt', '_conout$.txt', '主控台輸出不論副檔名與大小寫'],
+            ['COM\u00b9', '_COM\u00b9', '上標數字之裝置名'],
+            ['a\ud83d.bin', 'a_.bin', '孤立代理碼元(無法編為 UTF-8)替換'],
+            ['\u{1f600}.bin', '\u{1f600}.bin', '合法代理對保留'],
+
+            //wsemi 較寬而由本層收緊者(不得比自寫版放行更多, 亦不得使既有檔名改為預設名)
+            ['a\u007fb.txt', 'a_b.txt', 'DEL 替換'],
+            ['a/', 'a', '結尾分隔符: 取最末之有效路徑段'],
+            ['a/b\\', 'b', '結尾反斜線亦同'],
+            ['a/..', 'a', '最末段為 .. 者取其前之有效段'],
+            ['a/. .', 'unknown', '最末有效段只由點與空白組成: 落回預設, 不取其前之段'],
         ]
 
         for (let [inp, exp, note] of cases) {
@@ -47,6 +64,14 @@ describe('unit-pathSafety', function() {
             assert.strict.deepEqual(sanitizeFilename(null), 'unknown')
             assert.strict.deepEqual(sanitizeFilename(123), 'unknown')
             assert.strict.deepEqual(sanitizeFilename(undefined, 'x'), 'x')
+        })
+
+        it('無可用檔名時須恰回所給之預設(含空字串: upload 事件之 filenameSafe 以空字串表示無可用檔名)', function() {
+            for (let inp of ['', '..', '/', '   ', '. .', null, 123, 'a/ ']) {
+                assert.strict.deepEqual(sanitizeFilename(inp, ''), '', JSON.stringify(inp))
+                assert.strict.deepEqual(sanitizeFilename(inp, 'def'), 'def', JSON.stringify(inp))
+            }
+            assert.strict.deepEqual(sanitizeFilename('CON', ''), '_CON')
         })
 
     })

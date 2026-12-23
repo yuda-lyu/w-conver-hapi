@@ -108,7 +108,9 @@ let downloadRoutes = {
 
 //allRoutes, 六路由軸(供「同一種失敗 × 六路由」之行為表, 見 test/api-errorEventOnce.test.mjs)
 //  apiType: verifyConn 所見之 apiType; api: handler 事件所見之 api; authFrom: 應用端所見之 authorization 來源(header 原樣 / query 之 token 由套件合成為 `<tokenType> <token>`, 第十一輪 B4)
-//  parse: 本體是否由 hapi 解析(為 true 者其解析失敗須回套件錯誤封包, 第十一輪 A1; /main 為 parse:false 自行解碼亦同); appEvent: 本路由之 requestOf 直接觸發之應用端事件(無者為 null)
+//  reqBody: 請求本體之種類(packet 為 /main 之封包、json 為控制類路由之 JSON 物件、slice 為切片、none 為無本體之 GET); 各路由皆由套件於驗證後自行收取與解析(帳本 R38), 解析失敗須回套件錯誤封包
+//  bodyMax: 控制類路由之本體固定上限(位元組), 實際上限為其與 opt.sizeMsg 之小者
+//  appEvent: 本路由之 requestOf 直接觸發之應用端事件(無者為 null)
 //  event: 本路由所服務之應用端事件(與 src/routeSpec.mjs 之 event 對照); 該事件無人接聽時請求須立即終結而不得產生副作用(第十二輪)。
 //         與 appEvent 語意不同而並存: /ulctr 之 requestOf(check-slices-hash)與 /slc 不派發 upload(appEvent 為 null), 但兩者皆服務 upload 而受閘門約束
 //  errorStatus: 各種錯誤之 HTTP 狀態碼(同 downloadRoutes); requestOf(port, scn): 正常形狀之請求, scn 為交予應用端之 func / fileId(以之決定應用端行為); malformedOf(port): 本體無法解析之請求(不適用者為 null)
@@ -122,7 +124,7 @@ let allRoutes = {
         api: 'apiMain',
         event: 'execute',
         authFrom: 'header',
-        parse: false,
+        reqBody: 'packet',
         appEvent: 'execute',
         errorStatus: st200,
         requestOf: (port, scn) => ({ url: `http://127.0.0.1:${port}/api/main`, init: octetInit(Buffer.from(w.obj2u8arr({ func: scn, input: {} }))) }),
@@ -134,7 +136,8 @@ let allRoutes = {
         api: 'apiUploadCheck',
         event: 'upload',
         authFrom: 'header',
-        parse: true,
+        reqBody: 'json',
+        bodyMax: 16 * 1024 * 1024,
         appEvent: null,
         errorStatus: st200,
         requestOf: (port) => ({ url: `http://127.0.0.1:${port}/api/ulctr`, init: jsonInit(JSON.stringify({ mode: 'check-slices-hash', fileHash: 'abcdef0123456789', fileSliceHashs: [{ i: 0, h: 'x' }] })) }),
@@ -146,7 +149,7 @@ let allRoutes = {
         api: 'apiUploadSlice',
         event: 'upload',
         authFrom: 'header',
-        parse: false,
+        reqBody: 'slice',
         appEvent: null,
         errorStatus: st200,
         requestOf: (port) => ({ url: `http://127.0.0.1:${port}/api/slc`, init: octetInit(Buffer.alloc(16, 1), { 'chunk-index': '0', 'chunk-total': '1', 'package-id': 'net01' }) }),
@@ -158,7 +161,8 @@ let allRoutes = {
         api: 'apiDownloadGetFilename',
         event: 'download',
         authFrom: 'header',
-        parse: true,
+        reqBody: 'json',
+        bodyMax: 64 * 1024,
         appEvent: 'download',
         errorStatus: st200,
         requestOf: (port, scn) => ({ url: `http://127.0.0.1:${port}/api/dwgfn`, init: jsonInit(JSON.stringify({ fileId: scn })) }),
@@ -170,7 +174,7 @@ let allRoutes = {
         api: 'apiDownloadGetFile',
         event: 'download',
         authFrom: 'query',
-        parse: false,
+        reqBody: 'none',
         appEvent: 'download',
         errorStatus: { permission: 403, param: 400, app: 404, output: 500, packet: 500 },
         requestOf: (port, scn) => ({ url: `http://127.0.0.1:${port}/api/dwgf?fileId=${encodeURIComponent(scn)}&token=t`, init: { method: 'GET', headers: {} } }),
@@ -182,7 +186,8 @@ let allRoutes = {
         api: 'apiDownload',
         event: 'download',
         authFrom: 'header',
-        parse: true,
+        reqBody: 'json',
+        bodyMax: 64 * 1024,
         appEvent: 'download',
         errorStatus: st200,
         requestOf: (port, scn) => ({ url: `http://127.0.0.1:${port}/api/dw`, init: jsonInit(JSON.stringify({ fileId: scn })) }),

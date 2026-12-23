@@ -3,7 +3,7 @@ import fs from 'fs'
 import path from 'path'
 import { Readable } from 'stream'
 import w from 'wsemi'
-import pickDiagOpt from '../src/diagOpt.mjs'
+import pickDiagOpt from 'wsemi/src/pickDiagOpt.mjs'
 import checkTotalHash from '../src/checkTotalHash.mjs'
 import mmg from '../src/managerMergeSlices.mjs'
 import wCapture from './tools/consoleCapture.mjs'
@@ -13,7 +13,7 @@ let { capture, textOf } = wCapture
 
 /**
  * unit: 診斷輸出之單元(帳本 R33; 規格〈診斷輸出與遮罩〉D1、D2、D4)
- *   - pickDiagOpt: 使用端診斷設定之唯一讀取點, 不可讀之選項物件不得使建構子拋錯(D4)
+ *   - pickDiagOpt(wsemi; 2026-12-22 起取代自寫之同名函數): 使用端診斷設定之唯一讀取點, 不可讀之選項物件不得使建構子拋錯(D4); 未給之值為 false 與 null(自寫版為 undefined), 對 getDiag 與 evEmit 等效
  *   - checkTotalHash(worker 之原始碼, 於主執行緒直接呼叫): 不寫 console, 診斷以 r.diag 記錄回傳(label 為固定詞彙, 路徑與檔名只在 detail)
  *   - managerMergeSlices 之預設診斷出口(模組單獨使用, 無 opt.diag): 只輸出固定詞彙, 不輸出路徑、錯誤原文與請求值
  * 伺服器經由 internal 取出並輸出 worker 記錄之整合行為見 api-consoleNoValues
@@ -52,7 +52,7 @@ describe('unit-consoleDiag', function() {
             let f = () => {}
             assert.strict.deepEqual(pickDiagOpt({ logDetail: true, funLog: f, other: 1 }), { logDetail: true, funLog: f })
             assert.strict.deepEqual(pickDiagOpt({ funLog: f }).funLog === f, true)
-            assert.strict.deepEqual(pickDiagOpt({}), { logDetail: undefined, funLog: undefined })
+            assert.strict.deepEqual(pickDiagOpt({}), { logDetail: false, funLog: null })
         })
 
         it('D4 選項物件不可讀(undefined、null、已撤銷之 Proxy、拋錯之 getter)一律視為未給, 不拋錯', function() {
@@ -65,7 +65,7 @@ describe('unit-consoleDiag', function() {
             Object.defineProperty(g, 'logDetail', { get: getBoom, enumerable: true })
             Object.defineProperty(g, 'funLog', { get: getBoom, enumerable: true })
             for (let o of [undefined, null, pr.proxy, g, 5, 'abc']) {
-                assert.strict.deepEqual(pickDiagOpt(o), { logDetail: undefined, funLog: undefined })
+                assert.strict.deepEqual(pickDiagOpt(o), { logDetail: false, funLog: null })
             }
         })
 

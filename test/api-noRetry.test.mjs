@@ -11,7 +11,7 @@ let { portOf } = wPorts
 
 /**
  * 可證明不需重試之錯誤須中止重試; 其餘一律照常重試
- *   - 可證明: 結果僅由 client 自行建構之請求內容(mode/fileHash/chunkTotal/chunkIndex/packageId/fileId)或伺服器建構參數(sizeMsg/sizeSlice)決定, 重送同一請求必同一結果
+ *   - 可證明: 結果僅由 client 自行建構之請求內容(mode/fileHash/chunkTotal/chunkIndex/packageId/fileId)或伺服器建構參數(sizeMsg/sizeSlice/給了而無效之 pathUploadTemp)決定, 重送同一請求必同一結果
  *     伺服器於 error 封包標示 retryable:false 並於標頭標示 Return-Retryable:false; HTTP 413 由 client 以狀態碼判定
  *   - 不可證明(須重試): permission denied、應用端 reject、應用端回傳形狀不合、磁碟、網路; 伺服器不得標示
  *   重試與否以 client 之 retry 日誌(retry n=)為觀察點; 呼叫端仍須收到原始錯誤值
@@ -176,6 +176,25 @@ describe('api-noRetry', function() {
         assert.strict.deepEqual(r.state, 'reject')
         assert.strict.deepEqual(r.msg, 'invalid fileId in payload')
         assert.strict.deepEqual(r.nRetry, 0)
+    })
+
+    it('伺服器之 pathUploadTemp 給了而無效時, 上傳須不重試且呼叫端收到 upload is unavailable; 同一伺服器權限未通過者照常重試 retryUpload 次(對照組)', async function() {
+        this.timeout(20000)
+        let portBad = portOf('api-noRetry', 1)
+        let allowBad = true
+        let wsvBad = new WConverhpServer({ port: portBad, apiName: 'api', useInert: false, pathUploadTemp: 123, verifyConn: () => allowBad })
+        wsvBad.on('upload', (input, pm) => pm.resolve('ok'))
+        wsvBad.on('error', () => {})
+        await wsvBad.ready
+        try {
+            let up = () => runCapture(() => mkClient({ url: `http://127.0.0.1:${portBad}`, retryUpload: 1 }).upload('a.bin', Buffer.alloc(100, 1), () => {}))
+            assert.strict.deepEqual(await up(), { state: 'reject', msg: 'upload is unavailable', nRetry: 0 })
+            allowBad = false
+            assert.strict.deepEqual(await up(), { state: 'reject', msg: 'permission denied', nRetry: 1 })
+        }
+        finally {
+            wsvBad.stop()
+        }
     })
 
     it('應用端 reject(invalid func)須照常重試 retryMain 次(對照組)', async function() {

@@ -1,4 +1,3 @@
-import path from 'path'
 import fs from 'fs'
 import _ from 'lodash-es'
 import w from 'wsemi'
@@ -67,11 +66,12 @@ wo.on('execute', (func, input, pm) => {
 
 })
 wo.on('upload', (input, pm) => {
-    console.log(`Server[port:${opt.port}]: upload`, input)
+    console.log(`Server[port:${opt.port}]: upload`, input.from, input.filename)
 
     try {
-        ms.push({ 'receive and return': input })
-        let output = input
+        //input.token為上傳者之token, 供反查身分以決定是否受理; 為憑證故不回覆亦不印出
+        let output = { from: input.from, filename: input.filename, filenameSafe: input.filenameSafe, path: input.path }
+        ms.push({ 'receive and return': output })
         pm.resolve(output)
     }
     catch (err) {

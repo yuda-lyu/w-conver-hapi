@@ -14,7 +14,7 @@
  *      node test/tools/probeDiff.mjs run ./src ./tmp/<名>/res-fix.json
  *   4. node test/tools/probeDiff.mjs compare ./tmp/<名>/res-old.json ./tmp/<名>/res-pre.json --group     # 依注入點分組計數
  *      node test/tools/probeDiff.mjs compare ./tmp/<名>/res-old.json ./tmp/<名>/res-fix.json --loose     # 修後對舊版之剩餘差異(事件文字之取因前綴不計)
- *   run 會起真伺服器(埠由作業系統配發)與真前端, 須以測試鎖執行: node C:/opensrcOper/tools/quiet-run.mjs --lock --name <短名> -- node test/tools/probeDiff.mjs run ...
+ *   run 會起真伺服器(埠由作業系統配發)與真前端, 不得與本套件之全套測試同時執行(由執行者以測試鎖排隊)
  *   run 之工作目錄為 <outJson 同夾>/work-<outJson 名>(伺服器之暫存夾落在其中, 不在 repo 根), 約 110 秒。
  *
  * 不是測試(不帶 .test. 中綴, 不被 mocha 抓取); 不匯出任何成員(同 loadTrial.mjs)。

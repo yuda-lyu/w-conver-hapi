@@ -1,5 +1,6 @@
 import assert from 'assert'
 import fs from 'fs'
+import path from 'path'
 import WConverhpServer from '../src/WConverhpServer.mjs'
 import WConverhpClient from '../src/WConverhpClient.mjs'
 import wPorts from './tools/ports.mjs'
@@ -27,7 +28,7 @@ describe('api-uploadFilenameSanitize', function() {
     before(async function() {
         wsv = new WConverhpServer({ port, useInert: false, pathUploadTemp, sizeSlice })
         wsv.on('upload', (input, pm) => {
-            seen.push({ from: input.from, filename: input.filename, filenameSafe: input.filenameSafe })
+            seen.push({ from: input.from, filename: input.filename, filenameSafe: input.filenameSafe, path: input.path })
             pm.resolve({ filename: input.filename, filenameSafe: input.filenameSafe })
         })
         wsv.on('error', () => {})
@@ -87,6 +88,23 @@ describe('api-uploadFilenameSanitize', function() {
         })
         assert.strict.deepEqual(rr.status, 200)
         assert.strict.deepEqual(rr.headers.get('return-type'), 'success')
+    })
+
+    it('請求本體沒有 filename 欄位時(非本套件前端所送): 應用端所得之 filename 與 filenameSafe 皆為空字串', async function() {
+        let wc = new WConverhpClient({ url: `http://127.0.0.1:${port}`, sizeSlice, retryUpload: 0 })
+        wc.on('error', () => {})
+        let buf = Buffer.from('content-no-filename-field')
+        seen.length = 0
+        await wc.upload('a.txt', buf, () => {}) //先有合併檔, 使下方之去重成立
+        let fileHash = path.basename(seen[0].path)
+        seen.length = 0
+        let r = await fetch(`http://127.0.0.1:${port}/api/ulctr`, {
+            method: 'POST',
+            headers: { 'Authorization': 'Bearer t', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'check-total-hash', fileHash, fileSize: buf.length }),
+        })
+        await r.arrayBuffer()
+        assert.strict.deepEqual(seen.map(({ from, filename, filenameSafe }) => ({ from, filename, filenameSafe })), [{ from: 'check-total-hash', filename: '', filenameSafe: '' }])
     })
 
 })

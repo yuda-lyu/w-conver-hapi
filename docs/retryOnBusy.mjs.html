@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    
+    <meta charset="utf-8">
+    <title>retryOnBusy.mjs - Documentation</title>
+    
+    
+    <script src="scripts/prettify/prettify.js"></script>
+    <script src="scripts/prettify/lang-css.js"></script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc.css">
+    <script src="scripts/nav.js" defer></script>
+    
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body>
+
+<input type="checkbox" id="nav-trigger" class="nav-trigger" />
+<label for="nav-trigger" class="navicon-button x">
+  <div class="navicon"></div>
+</label>
+
+<label for="nav-trigger" class="overlay"></label>
+
+<nav >
+    
+    
+    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WConverhpClient.html">WConverhpClient</a><ul class='methods'><li data-type='method'><a href="WConverhpClient.html#download">download</a></li><li data-type='method'><a href="WConverhpClient.html#execute">execute</a></li><li data-type='method'><a href="WConverhpClient.html#upload">upload</a></li></ul></li><li><a href="WConverhpServer.html">WConverhpServer</a></li></ul><h3>Global</h3><ul><li><a href="global.html#attempt">attempt</a></li><li><a href="global.html#buildDownloadSource">buildDownloadSource</a></li><li><a href="global.html#callApp">callApp</a></li><li><a href="global.html#canonProtocolValue">canonProtocolValue</a></li><li><a href="global.html#destroyStreamRead">destroyStreamRead</a></li><li><a href="global.html#encodeOut">encodeOut</a></li><li><a href="global.html#encodeStrict">encodeStrict</a></li><li><a href="global.html#genAbortScope">genAbortScope</a></li><li><a href="global.html#hasPipe">hasPipe</a></li><li><a href="global.html#isAbortSignal">isAbortSignal</a></li><li><a href="global.html#isCallbackFun">isCallbackFun</a></li><li><a href="global.html#isSafeId">isSafeId</a></li><li><a href="global.html#isValidFileSize">isValidFileSize</a></li><li><a href="global.html#isValidHeaderValue">isValidHeaderValue</a></li><li><a href="global.html#noListenerOf">noListenerOf</a></li><li><a href="global.html#normalizeUploadInput">normalizeUploadInput</a></li><li><a href="global.html#parseControlPacket">parseControlPacket</a></li><li><a href="global.html#probeReadable">probeReadable</a></li><li><a href="global.html#readDownloadFields">readDownloadFields</a></li><li><a href="global.html#responseU8aStream">responseU8aStream</a></li><li><a href="global.html#responseU8aStreamWithError">responseU8aStreamWithError</a></li><li><a href="global.html#retryDelay">retryDelay</a></li><li><a href="global.html#retryOnBusy">retryOnBusy</a></li><li><a href="global.html#sanitizeFilename">sanitizeFilename</a></li><li><a href="global.html#st200">st200</a></li><li><a href="global.html#validDownloadField">validDownloadField</a></li></ul>
+    
+</nav>
+
+<div id="main">
+    
+    <h1 class="page-title">retryOnBusy.mjs</h1>
+    
+
+    
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>import get from 'lodash-es/get.js'
+import pmRetry from 'wsemi/src/pmRetry.mjs'
+
+
+//codesBusy, 占用類錯誤碼: Windows 上目標或原檔被他行程開著(防毒、索引、合併中之 worker)時改名與刪除暫時失敗之碼, 同 wsemi 之 Safe 系
+let codesBusy = ['EPERM', 'EBUSY', 'EACCES']
+
+//waits, 第 n 次失敗後之等待毫秒: 合計 3150ms, 共 7 次嘗試; 防毒與索引之掃描、合併時讀取單一切片皆遠短於此
+let waits = [50, 100, 200, 400, 800, 1600]
+
+
+/**
+ * 檔案之改名或刪除遇占用類錯誤時, 以非同步等待有上限地重試
+ *
+ * why 不直接用 wsemi 之 fsRenameFileSafe / fsDeleteFileSafe 之內建重試: 其等待為同步阻塞(預設 3 次重試實測約 325ms, 1 次約 63ms),
+ * 於伺服器主執行緒即擋住全部請求; 故等待一律移到此處之計時器, 單次嘗試由呼叫端給(使用該二函數者須給 retries: 0)。
+ * 重試之流程(次數上限、最後一次之原因原樣拒絕)由 wsemi 之 pmRetry 持有, 此處只給本套件之判定與間隔。
+ *
+ * 本檔會隨 client 打包給瀏覽器, 不得匯入 Node 內建模組, 亦不得匯入 wsemi 之 fs* 函數。
+ * 首次嘗試於呼叫當下同步執行(client 之中止須於 abort() 之同步期間刪除暫存檔, 依賴此性質; test/unit-retryOnBusy.test.mjs 鎖住)。
+ *
+ * @param {Function} fun 輸入單次嘗試函數, 可為同步或 async 函數; 失敗以拋錯或 reject 表達, 錯誤物件之 code 供判定
+ * @param {Object} [opt={}] 輸入設定物件, 預設{}
+ * @param {Function} [opt.canRetry=()=>true] 輸入占用類錯誤時是否重試之判定函數, 供呼叫端排除「同碼而非占用」者(如 Windows 上目標為資料夾時改名亦回 EPERM)
+ * @param {Function} [opt.wait=null] 輸入等待函數(ms)=>Promise, 供呼叫端以可中止之延遲代之; 其 reject 即停止重試並以該原因 reject
+ * @returns {Promise} 回傳 Promise, resolve 為成功之該次之值, reject 為最後一次之原因(原樣)
+ */
+function retryOnBusy(fun, { canRetry = () => true, wait = null } = {}) {
+    return pmRetry(fun, {
+        maxAttempts: waits.length + 1,
+        shouldRetry: (r) => codesBusy.includes(get(r, 'reason.code')) &amp;&amp; canRetry(),
+        delayMs: async(n) => {
+            if (wait === null) {
+                return waits[n - 1]
+            }
+            await wait(waits[n - 1])
+            return 0
+        },
+    })
+}
+
+
+export default retryOnBusy
+</code></pre>
+        </article>
+    </section>
+
+
+
+
+    
+    
+</div>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 23 2026 20:00:37 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+</footer>
+
+<script>prettyPrint();</script>
+<script src="scripts/polyfill.js"></script>
+<script src="scripts/linenumber.js"></script>
+
+
+
+</body>
+</html>

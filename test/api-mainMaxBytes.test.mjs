@@ -16,9 +16,9 @@ let { portOf } = wPorts
  *     - 真實 client(帶 Content-Length): 超限 → 'Payload Too Large', execute 事件不觸發; 未超限正常
  *     - chunked 無 Content-Length: hapi 之 maxBytes 不會預判(實測), 伺服器須自行計數 → 413
  *     - 預設值 100MB: 以 chunked 50MB 接受 / 100MB u8a 拒絕驗證
- *   - /ulctr、/dwgfn、/dw(控制用 JSON, parse:true 整包進記憶體): 與 /main 共用 opt.sizeMsg
+ *   - /ulctr、/dwgfn、/dw(控制用 JSON): 取 opt.sizeMsg 與各自固定上限之小者(固定上限見 test/api-controlBody.test.mjs), 收取方式與 /main 相同
  *     - 帶 Content-Length: 超限 → 413
- *     - chunked 無 Content-Length: hapi 於讀取時計數, 超限即中斷連線(前端得 ECONNRESET 而非 413), 不會整包讀入記憶體; 本套件 client 送 JSON 一律帶 Content-Length, 不受影響
+ *     - chunked 無 Content-Length: 伺服器自行計數, 超限後丟棄其餘本體並於讀完回 413(原由 hapi 於讀取時計數而中斷連線, 前端得 ECONNRESET 而非 413)
  *   - /slc(切片): 上限為 opt.sizeSlice, 等於 sizeSlice 接受; 超過 → 413 且不得留下切片檔(帶 Content-Length 由 hapi 預判, chunked 由伺服器自行計數)
  *     - 前後端 sizeSlice 不一致: upload 須於 check-total-hash 階段以明確訊息(sizeSlice mismatch)終止, 不得走到 /slc 才被 413
  *     - 切片寫入失敗(pathUploadTemp 被清): 須回錯誤而非讓伺服器行程崩潰, 伺服器後續請求須仍可服務
@@ -230,12 +230,11 @@ describe('api-mainMaxBytes', function() {
         assert.strict.deepEqual(r2.status, 413, JSON.stringify(r2))
     })
 
-    it('/ulctr chunked 無 Content-Length 之超限本體須被拒絕(hapi 讀取時計數超限即中斷連線, 前端得 ECONNRESET 而非 413), 且不得整包讀入', async function() {
+    it('/ulctr chunked 無 Content-Length 之超限本體亦須 413(同 /main 與 /slc: 伺服器自行計數, 其餘本體讀完丟棄)', async function() {
         this.timeout(20000)
         let body = Buffer.from(JSON.stringify({ mode: 'check-total-hash', fileHash: 'a1b2c3d4e5f60718', pad: 'x'.repeat(8 * 1024 * 1024) }))
         let r = await raw(port, '/api/ulctr', 'application/json', 'Transfer-Encoding: chunked', toChunked(body, 64 * 1024))
-        assert.strict.deepEqual(r.status !== 200 && r.status !== 'TIMEOUT', true, JSON.stringify(r))
-        assert.strict.deepEqual(r.sent < body.length, true, `sent[${r.sent}] should be less than body[${body.length}]: ${JSON.stringify(r)}`)
+        assert.strict.deepEqual(r.status, 413, JSON.stringify(r))
     })
 
     it('前後端 sizeSlice 一致(64KB)時 300KB 之 upload 須成功並觸發 upload 事件', async function() {

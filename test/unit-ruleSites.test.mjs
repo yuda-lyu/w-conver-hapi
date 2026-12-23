@@ -211,7 +211,7 @@ describe('unit-ruleSites', function() {
             .join('\n')
     }
 
-    it('R10 取因表達式一律經 getErrorMessage: 禁用寫法須為 0, 站點須為 29', function() {
+    it('R10 取因表達式一律經 getErrorMessage: 禁用寫法須為 0, 站點須為 28', function() {
         //why: err 為應用端 throw/reject 之任意值, 其 message 可為拋錯之 getter、toString 可拋錯。
         //以 err.message / get(err,'message',err) / String(err) 組訊息, 即於 catch 內再拋 —— 保護層自身失效。
         //實測後果: verifyConn 為此形狀 → 裸 HTTP 500 + 0 則事件; 監聽器為此形狀 → 請求永久懸置。
@@ -244,7 +244,8 @@ describe('unit-ruleSites', function() {
         //第十一輪 28 → 30: server 之 failPayload +1、readOutput 統一三路由之欄位失敗訊息(取代 /dwgf 與 /dw 之 fileSize 樣板, −1);
         //client 之 classifyFailure +1(取代 get(res,'stack'); attemptFailed 之事件值亦經之)、downloadBrowser 之 getToken 拋錯 +1; 本數為總量鎖(帳本維護提示), 禁用寫法為 0 那條才是擁有者鎖
         //2026-10-13(前端中止, 帳本 R27)30 → 29: client 之兩處 cbProgress 保護(send 之 cbProgressSafe、sendDataSlice 之包裝)收斂為呼叫層級之 ctx.wrapProgress 一處(−1)
-        assert.strict.deepEqual(nGood, 29, `R10 站點數 ${hint}`)
+        //2026-12-23(帳本 R38)29 → 28: server 之 failPayload 移除(−1); 控制類路由之無效封包改由 readControl 以固定詞彙之原因通報, 不取外來錯誤之訊息
+        assert.strict.deepEqual(nGood, 28, `R10 站點數 ${hint}`)
     })
 
     it('R10 之擴充: 請求端之任意 JSON 值不得直接進樣板', function() {
@@ -393,6 +394,7 @@ describe('unit-ruleSites', function() {
         //client 13 → 10: serverError 之 emit、callApiCore 三個解析失敗分支、send 之 catch 共 5 處收斂為 attemptFailed 1 處, 另 downloadBrowser 之 getToken 拋錯 +1
         //第十二輪 19 → 21: 上傳管線之接聽者閘門 requireListener ×1(R12 之延伸)、/main 於 admit 期間已中斷之補判 ×1(/slc 之同一補判走既有 onAbort 而不新增站點);
         //建構期脫勾 3 → 4: 曝露與存取控制選項有給而無效之 errsOpt 派發迴圈(R26)
+        //2026-12-23(帳本 R38)21 → 21: failPayload −1、readControl +1(同為控制類路由之無效封包, 移至驗證之後)
         //總量只能偵測「有人增刪了一處」, 偵測不到「同一次失敗發了兩則」或「某條路由漏了處置」—— 行為面由 test/api-errorEventOnce.test.mjs(失敗種類 × 六路由)與 api-clientAttemptEvents 鎖(B 卷 §③-3.6)
         assert.strict.deepEqual(countAll(src.server, /evEmit\('error'/g), 21, `R5 即時派發之站點數 ${hint}`)
         assert.strict.deepEqual(countAll(src.server, /evEmitDelay\('error'/g), 4, `R5 建構期脫勾派發之站點數 ${hint}`)
@@ -519,9 +521,16 @@ describe('unit-ruleSites', function() {
         assert.strict.deepEqual(c.includes(`saveStreamToFile(streamRecv, get(opt, 'fdDownload', ''), filename, ctx.scope)`), true, 'R27 nodejs 落檔須帶本呼叫之中止範圍')
         let iSave = c.indexOf('async function saveStreamToFile(')
         let iChk = c.indexOf('scope.isAborted()', iSave)
-        let iCreate = c.indexOf('fs.createWriteStream(fp)', iSave)
+        let iCreate = c.indexOf(`fs.createWriteStream(fpTemp, { fd: fs.openSync(fpTemp, 'wx') })`, iSave)
         let iReg = c.indexOf('scope.onAbort(', iSave)
         assert.strict.deepEqual(iSave > 0 && iChk > iSave && iChk < iCreate && iReg > iCreate, true, 'R27 saveStreamToFile 須於建檔前判中止、建檔後註冊中止時之刪除')
+
+        //舊檔不得先毀(2026-12-22): 只寫暫存名, 正式名只由改名產生; 刪除只針對暫存名; fs 只由變數字串動態匯入(client 不得匯入 wsemi 之 fs* 函數, 否則瀏覽器打包即壞)
+        assert.strict.deepEqual(countAll(c, /fs\.createWriteStream\(|fs\.openSync\(/g), 2, 'R27 client 之建檔站點須恰為暫存檔一處')
+        assert.strict.deepEqual(countAll(c, /fs\.renameSync\(fpTemp, fp\)/g), 1, 'R27 正式名須只由暫存檔改名產生')
+        assert.strict.deepEqual(countAll(c, /fs\.unlinkSync\(/g), 1, 'R27 client 之刪檔站點須恰一處')
+        assert.strict.deepEqual(countAll(c, /fs\.unlinkSync\(fpTemp\)/g), 1, 'R27 client 只得刪除自己之暫存檔')
+        assert.strict.deepEqual(countAll(c, /from 'wsemi\/src\/_?fs[A-Z]|from '(node:)?(fs|path|stream)'/g), 0, 'R27 client 不得靜態匯入 fs 系模組')
 
         //下載管理器: 交給瀏覽器(a.click())不可撤銷, 須於取得 token 之後、交出之前判中止(入口競速只決定 promise 之結局, 擋不住已觸發之下載)
         let iDb = c.indexOf('let downloadBrowser = async(ctx, ')
@@ -564,12 +573,48 @@ describe('unit-ruleSites', function() {
         assert.strict.deepEqual(countAll(ms, /writeFileSync/g), 0, `R18 worker 不得寫任何狀態標記 ${hint}`)
         assert.strict.deepEqual(countAll(ms, /fsGetFileXxHash\(fpOut\)/g), 1, `R18 worker 須回傳合併檔之雜湊供核對 ${hint}`)
         assert.strict.deepEqual(countAll(src.mmg, /writeFileSync\(ps\.fpd/g), 2, `R18 .done 之寫入者須恰為 2(合併後核對相符、verifyMerged 驗證相符) ${hint}`)
-        assert.strict.deepEqual(countAll(src.mmg, /renameSync\(ps\.fpm, ps\.fp\)/g), 1, `R18 合併檔之正式名須只由 rename 產生 ${hint}`)
-        assert.strict.deepEqual(countAll(src.mmg, /removeStateFile\(ps\.fpd\)/g), 1, `R18 新一代合併前須使舊 .done 失效 ${hint}`)
+        assert.strict.deepEqual(countAll(src.mmg, /await renameFile\(ps\.fpm, ps\.fp\)/g), 1, `R18 合併檔之正式名須只由 rename 產生 ${hint}`)
+        assert.strict.deepEqual(countAll(src.mmg, /renameFile\(/g), 1, `R18 改名站點須恰一處(合併檔之發布) ${hint}`)
+        assert.strict.deepEqual(countAll(src.mmg, /await removeStateFile\(ps\.fpd\)/g), 1, `R18 新一代合併前須使舊 .done 失效 ${hint}`)
         let iHash = src.mmg.indexOf('if (h !== fileHash)')
-        let iRename = src.mmg.indexOf('fs.renameSync(ps.fpm, ps.fp)')
+        let iRename = src.mmg.indexOf('await renameFile(ps.fpm, ps.fp)')
         let iDone = src.mmg.indexOf(`fs.writeFileSync(ps.fpd, '', 'utf8')`, iRename)
         assert.strict.deepEqual(iHash > 0 && iHash < iRename && iRename < iDone, true, 'R18 順序須為: 核對雜湊 → rename → 寫 .done')
+    })
+
+    it('R37 檔案之改名與刪除經占用重試之單一擁有者 retryOnBusy; Safe 系以 retries: 0 使用且檢查回傳值; 切片之正式名只由改名產生', function() {
+        //why: 同一資料夾有他方(他人之上傳、合併之 worker、防毒、索引)同時存取時, 直接寫正式名會截斷、刪掉他方之成果, 單次改名或刪除會因短暫占用而誤判失敗;
+        //wsemi Safe 系內建之重試為同步阻塞(預設實測約 325ms), 於伺服器主執行緒須以 retries: 0 使用而由計時器等待。行為面見 api-sliceParallel、api-downloadAtomic、unit-mergeBusy、unit-retryOnBusy
+        assert.strict.deepEqual({ client: countAll(src.client, /retryOnBusy\(/g), server: countAll(src.server, /retryOnBusy\(/g), mmg: countAll(src.mmg, /retryOnBusy\(/g) }, { client: 2, server: 2, mmg: 2 }, `R37 改名與刪除各一處 ${hint}`)
+        for (let k of ['client', 'server', 'mmg']) {
+            assert.strict.deepEqual(src[k].includes(`import retryOnBusy from './retryOnBusy.mjs'`), true, `R37 ${k} 須自 src/retryOnBusy.mjs 取得`)
+            assert.strict.deepEqual(countAll(src[k], /fsDeleteFile\(|['"`](EPERM|EBUSY|EACCES)['"`]/g), 0, `R37 ${k} 不得使用不檢回傳之 fsDeleteFile, 亦不得自行判定占用類錯誤碼`)
+        }
+
+        //mmg: Safe 系各一處, 皆 retries: 0 且經 mustOk 檢查回傳值
+        assert.strict.deepEqual(countAll(src.mmg, /fs(Delete|Rename)FileSafe\(/g), 2, `R37 mmg 之 Safe 系呼叫須各一處 ${hint}`)
+        assert.strict.deepEqual(countAll(src.mmg, /mustOk\(fsDeleteFileSafe\(fp, \{ retries: 0 \}\)\)|mustOk\(fsRenameFileSafe\(fpOld, fpNew, \{ overwrite: true, retries: 0 \}\)\)/g), 2, 'R37 mmg 之 Safe 系須以 retries: 0 使用並檢查回傳值')
+
+        //server: 切片只寫暫存名(排他建立), 正式名只作為改名之目標
+        assert.strict.deepEqual(countAll(src.server, /fs\.createWriteStream\(/g), 1, `R37 server 之建檔站點須恰一處 ${hint}`)
+        assert.strict.deepEqual(src.server.includes(`fs.createWriteStream(pathFileTemp, { flags: 'wx' })`), true, 'R37 切片須寫入本請求專用之暫存名')
+        assert.strict.deepEqual(countAll(src.server, /fs\.promises\.rename\(pathFileTemp, pathFileChunk\)/g), 1, 'R37 切片之正式名須只由暫存名改名產生')
+        assert.strict.deepEqual(countAll(src.server, /unlink(Sync)?\(/g), 1, `R37 server 之刪檔站點須恰一處 ${hint}`)
+        assert.strict.deepEqual(countAll(src.server, /fs\.promises\.unlink\(pathFileTemp\)/g), 1, 'R37 切片路由只得刪除本請求之暫存檔')
+    })
+
+    it('R19、R20、R33 wsemi 已有之函數不於本庫另存一份: pickDiagOpt、encodeRfc5987 自 wsemi 匯入; 檔名淨化之字元規則由 wsemi 之 sanitizeFileName 判定, 且只經 sanitizeFilename 使用', function() {
+        //why: 同一規則兩份實作即各自演進(本庫原三份皆於 wsemi 另有較完整者, 如裝置名 COM0、CONIN$、NUL .txt)
+        let fds = fs.readdirSync('src')
+        assert.strict.deepEqual(fds.filter((v) => /^(diagOpt|encodeRfc5987)\./.test(v)), [], 'src 不得另存 diagOpt、encodeRfc5987')
+        for (let k of ['client', 'server']) {
+            assert.strict.deepEqual(src[k].includes(`import pickDiagOpt from 'wsemi/src/pickDiagOpt.mjs'`), true, `R33 ${k} 之 pickDiagOpt 須自 wsemi 匯入`)
+        }
+        assert.strict.deepEqual(src.server.includes(`import encodeRfc5987 from 'wsemi/src/encodeRfc5987.mjs'`), true, 'R19 server 之 encodeRfc5987 須自 wsemi 匯入')
+
+        //wsemi 之 sanitizeFileName 對 DEL、結尾分隔字元與空字串之預設較寬或契約不同(帳本 R19), 直接使用即放寬
+        let used = fds.filter((v) => v.endsWith('.mjs')).filter((v) => /sanitizeFileName\(|sanitizeFileName\.mjs/.test(readCode(`src/${v}`)))
+        assert.strict.deepEqual(used, ['sanitizeFilename.mjs'], 'R19 wsemi 之 sanitizeFileName 只得於 src/sanitizeFilename.mjs 使用')
     })
 
     it('R29 一次嘗試之結局不得以外來值之形狀判定; 不需重試以自建包裝之參照識別; 成功須以肯定式證明(2026-10-14)', function() {
@@ -661,7 +706,7 @@ describe('unit-ruleSites', function() {
             }
             return r
         }
-        let expectCalls = { client: 4, server: 12, mmg: 5 } //client: ctx.log ×4(wait、retry、兩個回應形狀); server: diag ×11 + dg ×1(responseU8aStreamWithError); mmg: dg ×5
+        let expectCalls = { client: 4, server: 13, mmg: 6 } //client: ctx.log ×4(wait、retry、兩個回應形狀); server: diag ×12 + dg ×1(responseU8aStreamWithError); mmg: dg ×6; 2026-12-22 各加 1: 暫存檔刪不掉只記錄(切片之暫存檔、合併之 .merging)
         for (let [k, n] of Object.entries(expectCalls)) {
             let calls = callsOf(src[k])
             assert.strict.deepEqual(calls.length, n, `R33 ${k} 診斷呼叫站點數 ${calls.length} 與期望 ${n} 不符 ${hint}\n${calls.join('\n')}`)
@@ -747,6 +792,44 @@ describe('unit-ruleSites', function() {
         assert.strict.deepEqual(d.includes('Reflect.apply(d, v, [])') && !/v\.destroy\(/.test(d), true, 'R36 destroyStreamRead 須呼叫判定過之值, 不重讀 v.destroy')
     })
 
+    it('R38 驗證通過前不得讀入、解壓、解析請求本體, 不得發事件: 本體一律以未讀取之串流交給 handler, 收取與解析只在 admit 之後', function() {
+        //why: 控制類三路由原為 hapi 之 parse:true, 本體於 handler(即 verifyConn)之前就被讀入、解壓與解析; 行為面由 test/api-verifyBeforeBody.test.mjs 鎖
+        //hapi 之本體設定: 五條 POST 路由皆 parse:false + output:'stream'; 不得以 failAction 函數於驗證前自行處置
+        assert.strict.deepEqual(countAll(src.server, /parse: true/g), 0, `R38 不得由 hapi 解析本體 ${hint}`)
+        assert.strict.deepEqual(countAll(src.server, /parse: false/g), 3, `R38 parse:false 須恰 3 處(/main、/slc、payloadOf) ${hint}`)
+        assert.strict.deepEqual(countAll(src.server, /output: 'stream'/g), 3, `R38 output:'stream' 須與 parse:false 同處 ${hint}`)
+        assert.strict.deepEqual(countAll(src.server, /payload: payloadOf\((sizeMsgUpload|sizeMsgDownload)\)/g), 3, `R38 控制類三路由之本體設定須經 payloadOf ${hint}`)
+        assert.strict.deepEqual(src.server.match(/failAction: .*/g).map((v) => v.trim()), ['failAction: \'error\','], `R38 failAction 只得為 hapi 之預設 ${hint}`)
+
+        //擁有者: 收至記憶體者只有 readBody, 解析 JSON 者只有 parseControlPacket
+        assert.strict.deepEqual(countAll(src.server, /await readBody\(/g), 2, `R38 readBody 之呼叫點: /main 與 readControl ${hint}`)
+        assert.strict.deepEqual(countAll(src.server, /await readControl\(/g), 3, `R38 readControl 之呼叫點: 控制類三路由 ${hint}`)
+        assert.strict.deepEqual(countAll(src.server, /parseControlPacket\(/g), 2, `R38 parseControlPacket: 定義與 readControl 內之唯一呼叫 ${hint}`)
+        assert.strict.deepEqual(countAll(src.server, /JSON\.parse\(/g), 1, `R38 JSON.parse ${hint}`)
+        assert.strict.deepEqual(sect('parseControlPacket').includes('JSON.parse('), true, 'R38 JSON.parse 須位於 parseControlPacket 內')
+
+        //位置鎖: 各路由之 handler 內, admit 之前不得觸碰 req.payload、不得發事件; 收取一律在 admit 之後
+        let names = ['apiMain', 'apiUploadCheck', 'apiUploadSlice', 'apiDownloadGetFilename', 'apiDownloadGetFile', 'apiDownload']
+        let takes = { apiMain: 'await readBody(', apiUploadCheck: 'await readControl(', apiUploadSlice: 'req.payload.pipe(', apiDownloadGetFilename: 'await readControl(', apiDownload: 'await readControl(' }
+        for (let i = 0; i < names.length; i++) {
+            let a = src.server.indexOf(`let ${names[i]} = {`)
+            let b = i + 1 < names.length ? src.server.indexOf(`let ${names[i + 1]} = {`) : src.server.length
+            assert.strict.deepEqual(a > 0 && b > a, true, `R38 找不到 ${names[i]} 之區段`)
+            let body = src.server.slice(a, b)
+            let iHandler = body.indexOf('handler: async function')
+            let iAdmit = body.indexOf('await admit(req, ctx, spec, reply)')
+            assert.strict.deepEqual(iHandler > 0 && iAdmit > iHandler, true, `R38 ${names[i]} 須經 admit`)
+            let head = body.slice(iHandler, iAdmit)
+            assert.strict.deepEqual(/req\.payload|evEmit\(|read(Body|Control)\(/.test(head), false, `R38 ${names[i]}: admit 之前不得觸碰本體或發事件`)
+            if (takes[names[i]]) {
+                assert.strict.deepEqual(body.indexOf(takes[names[i]]) > iAdmit, true, `R38 ${names[i]}: 收取本體須在 admit 之後`)
+            }
+            else {
+                assert.strict.deepEqual(body.includes('req.payload'), false, `R38 ${names[i]} 為 GET, 不得觸碰本體`)
+            }
+        }
+    })
+
     it('sgud/rule/rulebook.md 須存在且涵蓋本檔之全部規則', function() {
         //帳本自 2026-09-10 起獨立為 CLAUDE_rulebook.md(原位於 CLAUDE.md 之「規則帳本」一節), 2026-10-22 起依全域設定之 sgud 配置移至 sgud/rule/rulebook.md(納入 git 版控);
         //CLAUDE.md 只留工作規則與指向附檔之說明, 執行經驗另於 sgud/exp/experience.md
@@ -755,7 +838,7 @@ describe('unit-ruleSites', function() {
         assert.strict.deepEqual(doc.includes('# 規則帳本'), true, 'sgud/rule/rulebook.md 缺少標題')
         //第十二輪: 補 R19–R26(原清單只到 R18, R19–R25 缺頁不會紅 —— 與上述第十輪之教訓同型, B 卷 ③-6)
         //2026-10-13: 補 R27(前端中止之單一擁有者); 2026-10-29: 補 R30(計時器相關測試之同步點); 2026-11-19: 補 R31(原清單漏列)與 R32(不可讀值之探針); 2026-11-24: 補 R33(診斷輸出經單一出口、不印資料值)
-        for (let r of ['### R1 ', '### R2 ', '### R3 ', '### R4 ', '### R4b ', '### R4c ', '### R5 ', '### R6 ', '### R7 ', '### R8 ', '### R9 ', '### R10 ', '### R11 ', '### R12 ', '### R13 ', '### R14 ', '### R15 ', '### R16 ', '### R17 ', '### R18 ', '### R19 ', '### R20 ', '### R21 ', '### R22 ', '### R23 ', '### R24 ', '### R25 ', '### R26 ', '### R27 ', '### R28 ', '### R29 ', '### R30 ', '### R31 ', '### R32 ', '### R33 ', '### R35 ', '### R36 ']) {
+        for (let r of ['### R1 ', '### R2 ', '### R3 ', '### R4 ', '### R4b ', '### R4c ', '### R5 ', '### R6 ', '### R7 ', '### R8 ', '### R9 ', '### R10 ', '### R11 ', '### R12 ', '### R13 ', '### R14 ', '### R15 ', '### R16 ', '### R17 ', '### R18 ', '### R19 ', '### R20 ', '### R21 ', '### R22 ', '### R23 ', '### R24 ', '### R25 ', '### R26 ', '### R27 ', '### R28 ', '### R29 ', '### R30 ', '### R31 ', '### R32 ', '### R33 ', '### R35 ', '### R36 ', '### R37 ', '### R38 ']) {
             assert.strict.deepEqual(doc.includes(r), true, `sgud/rule/rulebook.md 缺少 ${r.trim()}`)
         }
         assert.strict.deepEqual(doc.split('**盤點指令**').length - 1 >= 4, true, 'sgud/rule/rulebook.md 之盤點指令數不足')
