@@ -29,7 +29,7 @@
 <nav >
     
     
-    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WConverhpClient.html">WConverhpClient</a><ul class='methods'><li data-type='method'><a href="WConverhpClient.html#download">download</a></li><li data-type='method'><a href="WConverhpClient.html#execute">execute</a></li><li data-type='method'><a href="WConverhpClient.html#upload">upload</a></li></ul></li><li><a href="WConverhpServer.html">WConverhpServer</a></li></ul><h3>Global</h3><ul><li><a href="global.html#attempt">attempt</a></li><li><a href="global.html#buildDownloadSource">buildDownloadSource</a></li><li><a href="global.html#callApp">callApp</a></li><li><a href="global.html#canonProtocolValue">canonProtocolValue</a></li><li><a href="global.html#destroyStreamRead">destroyStreamRead</a></li><li><a href="global.html#encodeOut">encodeOut</a></li><li><a href="global.html#encodeRfc5987">encodeRfc5987</a></li><li><a href="global.html#encodeStrict">encodeStrict</a></li><li><a href="global.html#genAbortScope">genAbortScope</a></li><li><a href="global.html#hasPipe">hasPipe</a></li><li><a href="global.html#isAbortSignal">isAbortSignal</a></li><li><a href="global.html#isCallbackFun">isCallbackFun</a></li><li><a href="global.html#isSafeId">isSafeId</a></li><li><a href="global.html#isValidFileSize">isValidFileSize</a></li><li><a href="global.html#isValidHeaderValue">isValidHeaderValue</a></li><li><a href="global.html#noListenerOf">noListenerOf</a></li><li><a href="global.html#normalizeUploadInput">normalizeUploadInput</a></li><li><a href="global.html#pickDiagOpt">pickDiagOpt</a></li><li><a href="global.html#probeReadable">probeReadable</a></li><li><a href="global.html#readDownloadFields">readDownloadFields</a></li><li><a href="global.html#responseU8aStream">responseU8aStream</a></li><li><a href="global.html#responseU8aStreamWithError">responseU8aStreamWithError</a></li><li><a href="global.html#retryDelay">retryDelay</a></li><li><a href="global.html#sanitizeFilename">sanitizeFilename</a></li><li><a href="global.html#st200">st200</a></li><li><a href="global.html#validDownloadField">validDownloadField</a></li></ul>
+    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WConverhpClient.html">WConverhpClient</a><ul class='methods'><li data-type='method'><a href="WConverhpClient.html#download">download</a></li><li data-type='method'><a href="WConverhpClient.html#execute">execute</a></li><li data-type='method'><a href="WConverhpClient.html#upload">upload</a></li></ul></li><li><a href="WConverhpServer.html">WConverhpServer</a></li></ul><h3>Global</h3><ul><li><a href="global.html#attempt">attempt</a></li><li><a href="global.html#buildDownloadSource">buildDownloadSource</a></li><li><a href="global.html#callApp">callApp</a></li><li><a href="global.html#canonProtocolValue">canonProtocolValue</a></li><li><a href="global.html#destroyStreamRead">destroyStreamRead</a></li><li><a href="global.html#encodeOut">encodeOut</a></li><li><a href="global.html#encodeStrict">encodeStrict</a></li><li><a href="global.html#genAbortScope">genAbortScope</a></li><li><a href="global.html#hasPipe">hasPipe</a></li><li><a href="global.html#isAbortSignal">isAbortSignal</a></li><li><a href="global.html#isCallbackFun">isCallbackFun</a></li><li><a href="global.html#isSafeId">isSafeId</a></li><li><a href="global.html#isValidFileSize">isValidFileSize</a></li><li><a href="global.html#isValidHeaderValue">isValidHeaderValue</a></li><li><a href="global.html#noListenerOf">noListenerOf</a></li><li><a href="global.html#normalizeUploadInput">normalizeUploadInput</a></li><li><a href="global.html#parseControlPacket">parseControlPacket</a></li><li><a href="global.html#probeReadable">probeReadable</a></li><li><a href="global.html#readDownloadFields">readDownloadFields</a></li><li><a href="global.html#responseU8aStream">responseU8aStream</a></li><li><a href="global.html#responseU8aStreamWithError">responseU8aStreamWithError</a></li><li><a href="global.html#retryDelay">retryDelay</a></li><li><a href="global.html#retryOnBusy">retryOnBusy</a></li><li><a href="global.html#sanitizeFilename">sanitizeFilename</a></li><li><a href="global.html#st200">st200</a></li><li><a href="global.html#validDownloadField">validDownloadField</a></li></ul>
     
 </nav>
 
@@ -72,10 +72,13 @@ import blob2u8arr from 'wsemi/src/blob2u8arr.mjs'
 import u8arr2obj from 'wsemi/src/u8arr2obj.mjs'
 import getFileXxHash from 'wsemi/src/getFileXxHash.mjs'
 import isPathInside from 'wsemi/src/isPathInside.mjs'
+import genID from 'wsemi/src/genID.mjs'
+import chkPath from 'wsemi/src/chkPath.mjs'
+import pickDiagOpt from 'wsemi/src/pickDiagOpt.mjs'
 import sanitizeFilename from './sanitizeFilename.mjs'
 import retryDelay from './retryDelay.mjs'
+import retryOnBusy from './retryOnBusy.mjs'
 import encodeStrict from './encodeStrict.mjs'
-import pickDiagOpt from './diagOpt.mjs'
 import isCallbackFun from './isCallbackFun.mjs'
 import wAbortScope from './abortScope.mjs'
 
@@ -150,12 +153,13 @@ function drainResponse(res) {
     catch (err) {}
 }
 
-//saveStreamToFile, nodejs 之落檔: 以 pipeline 把回應串流寫入 fdDownload/filename, 回傳落點絕對路徑
-//path, fs, stream 使用動態 import 且以變數字串給予, 否則用於前端時會被 webpack 偵測而報錯(**不可改為字面量**; 唯一保護為 e2e-download 之真瀏覽器)
-//串流出錯由 pipeline 回報; 其餘同步失敗(路徑判定、mkdir、lstat)直接拋出, 由呼叫端排空對端串流後進重試
-//scope 為本呼叫之中止範圍(ctx.scope, 帳本 R27): 已中止者不建檔; 建檔後中止者於 abort() 之同步期間即關閉寫入並刪除不完整檔
-//why 不只靠 pipeline 之錯誤分支刪: 該分支於串流銷毀、寫入 fd 關閉之後才執行(run02 實測: 拒絕當下 10/10 仍在, setImmediate 後才刪),
-//呼叫端於拒絕時即看得到不完整檔; 且「取消後立刻重新下載同一檔」時, 晚到之刪除會刪掉新下載之檔、晚到之建檔(標頭已到時中止, 續行仍走到此處)會截斷新下載之檔 ——
+//saveStreamToFile, nodejs 之落檔: 以 pipeline 把回應串流寫入 fdDownload 內之暫存檔, 收妥後改名為 fdDownload/filename, 回傳落點絕對路徑
+//path, fs, stream 使用動態 import 且以變數字串給予, 否則用於前端時會被 webpack 偵測而報錯(**不可改為字面量**; 唯一保護為 e2e-download 之真瀏覽器);
+//同理不得匯入 wsemi 之 fs* 函數(其靜態匯入 fs), 改名之有限重試以此處取得之 fs 經 retryOnBusy 進行
+//why 先寫暫存檔(帳本 R27): 原直接寫入正式名, 重新下載同名檔時開檔即截斷舊檔, 失敗或中止再刪除, 原本完整之舊檔消失; 改後正式名於任何時點皆為完整檔(舊檔或新檔), 失敗與中止只刪本次之暫存檔
+//串流出錯由 pipeline 回報; 其餘同步失敗(路徑判定、mkdir、lstat、建檔)直接拋出, 由呼叫端排空對端串流後進重試
+//scope 為本呼叫之中止範圍(ctx.scope, 帳本 R27): 已中止者不建檔; 建檔後中止者於 abort() 之同步期間即關閉寫入並刪除暫存檔; 改名前中止者不改名, 等待占用解除中之中止當下即結束等待
+//why 不只靠 pipeline 之錯誤分支刪: 該分支於串流銷毀、寫入 fd 關閉之後才執行(run02 實測: 拒絕當下 10/10 仍在, setImmediate 後才刪), 呼叫端於拒絕時即看得到暫存檔 ——
 //故已中止者不建檔、建檔後之中止當下刪除, 其後錯誤分支不再刪。建檔前之判斷與建檔、註冊之間皆為同步執行, 中止無從插入
 async function saveStreamToFile(streamRecv, fdDownload, filename, scope) {
     let cImPath = 'path'
@@ -176,43 +180,52 @@ async function saveStreamToFile(streamRecv, fdDownload, filename, scope) {
     //fdReal, 以realpath正規化基準資料夾, 消除符號連結造成之路徑歧異(OWASP: 先正規化再做邊界判定)
     let fdReal = fs.realpathSync(fdDownload)
 
-    //fp
+    //fp, 正式名; fpTemp, 本次下載專用之暫存名(同一資料夾, 改名才為原子操作; 不含伺服器給之檔名)
     let fp = path.resolve(fdReal, filename)
+    let fpTemp = path.resolve(fdReal, `w-conver-hapi-${genID()}.tmp`)
 
-    //check, 落點須仍在fdDownload之內(檔名已淨化, 此為第二道防線), 以wsemi之isPathInside判定(嚴格版: fdDownload本身為外; 帳本R35)
+    //check, 落點(正式名與暫存名)須仍在fdDownload之內(檔名已淨化, 此為第二道防線), 以wsemi之isPathInside判定(嚴格版: fdDownload本身為外; 帳本R35)
     //path須由本函數交給它: 未給opt.path時wsemi以process.getBuiltinModule取得, Node 20.16、22.3以前取不到而回false, 使下載一律被拒
-    if (!isPathInside(fdReal, fp, { path })) {
+    if (!isPathInside(fdReal, fp, { path }) || !isPathInside(fdReal, fpTemp, { path })) {
         throw new Error('invalid filename from server')
     }
 
-    //check, 目標已存在且為符號連結則拒絕: createWriteStream會穿過連結寫到其指向處, 預先植入之連結可使寫入逸出資料夾
+    //check, 目標已存在而非一般檔案則拒絕, 於收取本體之前判定: 符號連結(含目錄連結)為預先植入之連結, 使檔案逸出資料夾; 資料夾者改名必失敗(Windows 回 EPERM 而與占用無從區分)
     let st = null
     try {
         st = fs.lstatSync(fp)
     }
     catch (err) {}
-    if (st !== null &amp;&amp; st.isSymbolicLink()) {
+    if (st !== null &amp;&amp; !st.isFile()) {
         throw new Error('invalid filename from server')
     }
 
-    //streamWriter
-    let streamWriter = fs.createWriteStream(fp)
+    //streamWriter, 以排他(wx)同步建立暫存檔後交給寫入串流: 由串流自行開檔者為非同步, 中止早於開檔完成時刪除撲空而其後仍建出檔案, 且本次不再刪而殘留
+    let streamWriter = fs.createWriteStream(fpTemp, { fd: fs.openSync(fpTemp, 'wx') })
 
-    //removePartial, 刪除不完整檔, 只刪一次(中止時已刪者, 其後之錯誤分支不得再刪: 同一路徑可能已是下一次下載之新檔)
-    //不完整檔須刪除, 否則殘留部分內容會被當成已下載之檔案; 刪除失敗不影響reject(重試會以寫入模式覆蓋)
+    //removePartial, 刪除本次之暫存檔, 只刪一次(中止時已刪者, 其後之錯誤分支不再刪); 首次嘗試於呼叫當下同步執行(retryOnBusy 之保證), 遇占用於背景有限重試; 刪除失敗不影響reject
     let bRemoved = false
     let removePartial = () => {
         if (bRemoved) {
             return
         }
         bRemoved = true
-        try {
-            fs.unlinkSync(fp)
-        }
-        catch (e) {}
+        retryOnBusy(() => fs.unlinkSync(fpTemp))
+            .catch(() => {})
     }
 
-    //offAbort, 中止時當下關閉寫入並刪除不完整檔; 落檔結束(不論成敗)即取消註冊, 已完成之檔不因其後之中止而被刪
+    //publish, 把收妥之暫存檔改名為正式名: 目標被他行程開著時 Windows 回 EPERM, 有限重試, 用盡即失敗(舊檔完整), 不退回就地覆寫(會失去原子性)
+    //每次嘗試前先判中止且以同步改名, 二者之間中止無從插入: 已中止者不會再改動正式名
+    let publish = () => {
+        return retryOnBusy(() => {
+            if (scope &amp;&amp; scope.isAborted()) {
+                throw scope.reason()
+            }
+            fs.renameSync(fpTemp, fp)
+        }, { wait: scope ? scope.delay : null })
+    }
+
+    //offAbort, 中止時當下關閉寫入並刪除暫存檔; 落檔結束(不論成敗)即取消註冊, 已完成之檔不因其後之中止而被刪
     let offAbort = scope
         ? scope.onAbort(() => {
             try {
@@ -226,17 +239,26 @@ async function saveStreamToFile(streamRecv, fdDownload, filename, scope) {
     //pipeline, 不用streamRecv.pipe(streamWriter): .pipe()不會因源串流出錯或中途斷線而關閉目的串流, 伺服器串流中途失敗時finish永不發生,
     //本promise永不settle(axios之timeout只涵蓋到回應標頭, 不涵蓋串流本體)、寫入fd開啟、殘留部分檔; pipeline對源與目的任一方出錯或提前關閉皆銷毀雙方並回報,
     //使失敗能reject而進入send之重試(傳輸不穩須重試, 前提是失敗要被偵測到)
-    return new Promise((resolve, reject) => {
-        stream.pipeline(streamRecv, streamWriter, (err) => {
-            offAbort()
-            if (err) {
-                removePartial()
-                reject(err)
-                return
-            }
-            resolve(fp)
+    try {
+        await new Promise((resolve, reject) => {
+            stream.pipeline(streamRecv, streamWriter, (err) => {
+                if (err) {
+                    reject(err)
+                    return
+                }
+                resolve()
+            })
         })
-    })
+        await publish()
+    }
+    catch (err) {
+        removePartial()
+        throw err
+    }
+    finally {
+        offAbort()
+    }
+    return fp
 }
 
 //classifyFailure, send 之最終失敗值: 伺服器回傳值(業務錯誤)原樣交出; 本地失敗(axios、fs、解析)取可讀訊息
@@ -554,7 +576,7 @@ function WConverhpClient(opt) {
         return { ctx: genCallCtx(scope) }
     }
 
-    //noRetrySet, 「可證明不需重試」之錯誤之包裝之集合: 伺服器於error封包或標頭標示retryable為false(參數檢核類, 結果僅由請求內容決定), 或本套件之請求收到HTTP 413(本體超過伺服器上限, 上限為伺服器建構參數, 重送同一本體必同一結果且每次重送整包)
+    //noRetrySet, 「可證明不需重試」之錯誤之包裝之集合: 伺服器於error封包或標頭標示retryable為false(參數檢核類, 結果僅由請求內容或伺服器建構參數決定), 或本套件之請求收到HTTP 413(本體超過伺服器上限, 上限為伺服器建構參數, 重送同一本體必同一結果且每次重送整包)
     //一律於失敗之來源以 wrapNoRetry 包裝, 以 WeakSet 之成員(參照)識別(帳本 R29): 不讀失敗值之任何屬性 —— 失敗值可為伺服器轉交之應用端值或 getToken 之任意值(含已撤銷之 Proxy), 讀之即可拋;
     //原本以 Symbol 鍵 + isobj(Object.prototype.toString, 會觸發 Symbol.toStringTag getter)識別包裝, 並對**任意**失敗值讀 response.status === 413 —— 應用端或 getToken 以 { response: { status: 413 } } 拒絕即被判為不需重試(審計 run01 實測)。
     //對標: p-retry 之不重試只認其自己之類別 AbortError、axios-retry 之重試判定只讀 AxiosError 之欄位; 判「不需重試」只用自建物件之識別
@@ -1542,19 +1564,19 @@ function WConverhpClient(opt) {
     //downloadNodejs
     let downloadNodejs = async(ctx, fileId, cbProgress, opt = {}) => {
 
-        //check, fdDownload為nodejs下載之落地資料夾, 未給即必然失敗, 故於入口拒絕
+        //check, fdDownload為nodejs下載之落地資料夾, 未給或無效(非字串、空字串、只含空白、含NUL字元)即必然失敗或落到非預期之處, 故於入口拒絕
+        //只含空白者原通過本檢核: Windows 下 mkdirSync 對其建出名稱怪異之資料夾或失敗, 後者並進重試鏈
         //why: 原無此檢核, 未給時直到downloadStream才以 fs.mkdirSync('') 拋 ENOENT(實測 tmp/probe_r9_hostile.mjs 之 E1),
         //而該處位於send之重試鏈內, 於是要重試retryDownload次(預設2, 含1.0s與1.78s退避)才失敗, 且訊息為ENOENT ——
         //呼叫端不會知道是自己沒給參數。本錯誤僅由client自身參數決定, 屬「可證明不需重試」, 於入口終止不進重試鏈
         //(同帳本R9: 公開方法之選用參數, 凡有直接使用之處, 該處須自行補預設或檢核; 原僅盤點cbProgress)
-        let fdDownload = get(opt, 'fdDownload', '')
-        if (!isestr(fdDownload)) {
+        if (chkPath(get(opt, 'fdDownload', ''), 'fdDownload', { nonBlank: true }) !== '') {
             let msg = `invalid fdDownload for download in nodejs`
             ctx.emit('error', msg)
             return Promise.reject(msg)
         }
 
-        //send download, 中止時 axios 銷毀串流回應; 不完整檔由 saveStreamToFile 於 abort() 之同步期間即刪除(見其說明)
+        //send download, 中止時 axios 銷毀串流回應; 暫存檔由 saveStreamToFile 於 abort() 之同步期間即刪除(見其說明)
         let msg = { fileId }
         let resMg = await send(ctx, 'download', msg, { ...opt, dataType: 'json', retry: retryDownload, cbProgress })
         // console.log('resMg', resMg)
@@ -1647,9 +1669,9 @@ function WConverhpClient(opt) {
      * @param {*} fileId 輸入檔案識別值
      * @param {Function} [cbProgress] 輸入進度回呼函數,傳入{prog,p,m};瀏覽器以下載管理器下載時不使用。中止後不再被呼叫。非函數、async generator函數與讀取即拋錯之值視為未給(不呼叫、不另發事件)
      * @param {Object} [opt={}] 輸入設定物件,預設{}
-     * @param {String} [opt.fdDownload] 輸入nodejs下載之落地資料夾字串,nodejs必填,未給即入口拒絕並發一則error事件
+     * @param {String} [opt.fdDownload] 輸入nodejs下載之落地資料夾字串,nodejs必填,未給或無效(非字串、空字串、只含空白、含NUL字元)即入口拒絕並發一則error事件(不重試)。下載先寫入此資料夾內之暫存檔w-conver-hapi-&lt;隨機識別>.tmp,收妥後才改名為正式檔名:已有同名檔者於失敗或中止時內容不變;同名檔正被他行程開著(Windows)時有限重試改名,仍不成即拒絕,不改寫該檔;同名之既有項目為資料夾或連結者拒絕
      * @param {Boolean} [opt.downloadByManager=true] 輸入瀏覽器是否交由瀏覽器之下載管理器下載布林值,預設true
-     * @param {AbortSignal} [opt.signal] 輸入中止訊號,中止即以signal.reason拒絕本次下載;nodejs之不完整檔於abort()之同步期間即刪除(拒絕時已不存在,其後立即重新下載同一檔不受影響),尚未開始寫檔者不再建檔;瀏覽器以下載管理器下載時,交給瀏覽器之後即不可中止(之前之取檔名與取token可中止)。詳見建構函數之@returns
+     * @param {AbortSignal} [opt.signal] 輸入中止訊號,中止即以signal.reason拒絕本次下載;nodejs之暫存檔於abort()之同步期間即刪除(拒絕時已不存在,其後立即重新下載同一檔不受影響;既有之同名檔不變),尚未開始寫檔者不再建檔;瀏覽器以下載管理器下載時,交給瀏覽器之後即不可中止(之前之取檔名與取token可中止)。詳見建構函數之@returns
      * @returns {Promise} 回傳Promise,resolve於nodejs為落地之絕對路徑、於瀏覽器為{filename,bb}或交給下載管理器之檔名,reject為錯誤訊息、伺服器之錯誤值或中止時之signal.reason
      */
     //download, 公開方法: 入口(openCall)→ 入口競速(ctx.run)→ 本體(依環境為 downloadBrowser 或 downloadNodejs)
@@ -1692,7 +1714,7 @@ export default WConverhpClient
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sun Dec 20 2026 18:44:03 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 23 2026 20:00:37 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
