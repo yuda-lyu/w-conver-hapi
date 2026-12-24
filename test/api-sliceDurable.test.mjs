@@ -110,8 +110,9 @@ describe('api-sliceDurable', function() {
 
         assert.strict.deepEqual(r.status, 200)
         assert.strict.deepEqual(r.headers.get('return-type'), 'error', JSON.stringify(o))
-        assert.strict.deepEqual(o.error, 'write chunk[1/1] of packageId[finalerr01] error')
+        assert.strict.deepEqual(o.error, 'write chunk error') //固定訊息(帳本 R17): 第幾片、識別與底層訊息只進事件
         assert.strict.deepEqual(errs.length, 1, JSON.stringify(errs))
+        assert.strict.deepEqual(errs[0].startsWith('write chunk[1/1] of packageId[finalerr01] error: '), true, errs[0])
         assert.strict.deepEqual(errs[0].includes('simulated ENOSPC at flush'), true, errs[0])
         assert.strict.deepEqual(fs.existsSync(path.resolve(pathUploadTemp, 'finalerr01_0')), false, '失敗之切片須被清除')
     })

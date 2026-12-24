@@ -1,5 +1,6 @@
 import assert from 'assert'
 import fs from 'fs'
+import net from 'net'
 import path from 'path'
 import stream from 'stream'
 import events from 'events'
@@ -181,6 +182,45 @@ describe('api-clientAbort', function() {
         }
         catch (err) {}
         return { url: String(config.url), mode }
+    }
+
+    //mkCutRelay, 只轉送前 keep 位元組給伺服端之中繼(其後者收下即丟): 本體於中止前必未收完, 不受作業系統影響
+    //why: 前端一次寫入之本體可能已整個交給作業系統(Windows 實測 32MB 於伺服端收到標頭時即已全數交出), 其後即使銷毀連線, 作業系統仍會送完,
+    //伺服端收到的是完整請求而照常執行(屬 C11 結果未知), 「本體未收完時中止」之情境即未成立
+    //前端關閉連線時中繼關閉往伺服端之連線, 即伺服端所見之斷線; nClosed 為前端關閉之連線數, 前端未因中止而關閉連線者恆為 0
+    let mkCutRelay = async(portTo, keep) => {
+        let o = { port: null, nClosed: 0, nForward: 0, nTotal: 0 }
+        let socks = new Set()
+        let srv = net.createServer((a) => {
+            let b = net.connect(portTo, '127.0.0.1')
+            socks.add(a)
+            socks.add(b)
+            a.on('data', (d) => {
+                o.nTotal += d.length
+                let n = Math.min(d.length, keep - o.nForward)
+                if (n > 0) {
+                    o.nForward += n
+                    b.write(d.subarray(0, n))
+                }
+            })
+            a.on('close', () => {
+                o.nClosed += 1
+                b.destroy()
+            })
+            a.on('error', () => {})
+            b.on('error', () => {})
+            b.on('data', (d) => a.write(d))
+            b.on('close', () => a.destroy())
+        })
+        await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve))
+        o.port = srv.address().port
+        o.stop = async() => {
+            for (let k of socks) {
+                k.destroy()
+            }
+            await new Promise((resolve) => srv.close(resolve))
+        }
+        return o
     }
 
     let wss = []
@@ -447,14 +487,23 @@ describe('api-clientAbort', function() {
             let rec = genRec()
             let ac = new AbortController()
             rec.signal = ac.signal
-            let wo = mkClient(rec)
+            let relay = await mkCutRelay(port, 1024 * 1024) //伺服端至多收到 1MB, 本體 32MB
+            let wo = mkClient(rec, { port: relay.port, opt: { timeout: 60000 } }) //逾時長於 waitFor: 伺服端所見之斷線只可能來自中止, 不是前端逾時
             st.onHandler = (d) => {
                 if (d.api === 'apiMain' && !ac.signal.aborted) {
                     rec.abort(ac)
                 }
             }
-            let r = await settle(wo.execute('f', { big: new Uint8Array(32 * 1024 * 1024) }, null, { signal: ac.signal }))
-            await waitFor(() => st.errs.length >= 1) //等伺服端偵測到斷線並發出中斷事件(事件/條件, 不以固定毫秒)
+            let r = null
+            try {
+                r = await settle(wo.execute('f', { big: new Uint8Array(32 * 1024 * 1024) }, null, { signal: ac.signal }))
+                await waitFor(() => st.errs.length >= 1) //等伺服端偵測到斷線並發出中斷事件(事件/條件, 不以固定毫秒)
+                assert.strict.deepEqual(relay.nClosed, 1) //前端因中止而關閉連線
+                assert.strict.deepEqual(relay.nForward <= 1024 * 1024, true) //情境前提: 本體確未全數到達伺服端
+            }
+            finally {
+                await relay.stop()
+            }
             assert.strict.deepEqual(r.ok, false)
             assert.strict.equal(r.e, ac.signal.reason)
             assert.strict.deepEqual(rec.events.length, 0)

@@ -9,7 +9,9 @@ import wPorts from './tools/ports.mjs'
 
 let { portOf } = wPorts
 
-let { HOST, projRoot, launchBrowser, buildClientBundle, writePage, startServer } = setup
+let { HOST, projRoot, launchBrowser, buildClientBundle, writePage, startServer, registerCleanup } = setup
+
+registerCleanup()
 
 
 /**
@@ -188,8 +190,8 @@ window.tManagerGetTokenCancelled = async (fileId) => {
         fs.rmSync(pathUploadTemp, { recursive: true, force: true }) //清除本檔之上傳暫存夾
 
         //清除本檔之下載落地檔(dl-manager-*)
-        //why 本檔自己清: e2e-setup 之 cleanup 自本輪起只刪自己行程之子夾(--parallel 下不可刪整個 test/_tmp),
-        //原本靠它順帶清掉此類產物; 本檔之落地檔每次覆寫故不影響斷言, 但不清會逐輪累積
+        //why 本檔自己清: e2e-setup 之收尾只刪該行程之子夾 e2e-<pid>(--parallel 下不可刪整個 test/_tmp), 不含此類直接落於 test/_tmp 之檔;
+        //本檔之落地檔每次覆寫故不影響斷言, 但不清會逐輪累積
         try {
             let fdTmp = path.resolve(projRoot, 'test', '_tmp')
             for (let fn of fs.readdirSync(fdTmp)) {

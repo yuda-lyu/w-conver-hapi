@@ -1,12 +1,28 @@
 import get from 'lodash-es/get.js'
+import isfun from 'wsemi/src/isfun.mjs'
 import pmRetry from 'wsemi/src/pmRetry.mjs'
 
 
 //codesBusy, 占用類錯誤碼: Windows 上目標或原檔被他行程開著(防毒、索引、合併中之 worker)時改名與刪除暫時失敗之碼, 同 wsemi 之 Safe 系
 let codesBusy = ['EPERM', 'EBUSY', 'EACCES']
 
-//waits, 第 n 次失敗後之等待毫秒: 合計 3150ms, 共 7 次嘗試; 防毒與索引之掃描、合併時讀取單一切片皆遠短於此
+//waits, 第 n 次失敗後之等待毫秒: 合計 3150ms, 共 7 次嘗試; 有人等待其結果者(改名)以此為限, 用盡即依失敗處置
 let waits = [50, 100, 200, 400, 800, 1600]
+
+//waitsBackground, 無人等待其結果者(刪除暫存檔)於 waits 用盡後續等之毫秒: 再 22400ms、3 次嘗試
+//why: 防毒於主機忙碌時可占用新檔達數秒, 以 waits 為限即放棄者, 該暫存檔永久留在使用端之資料夾; 多等不影響任何回應
+let waitsBackground = [3200, 6400, 12800]
+
+
+//delayBackground, 等待而不使行程因此延後結束(瀏覽器之 setTimeout 回傳數字, 無 unref)
+let delayBackground = (ms) => {
+    return new Promise((resolve) => {
+        let t = setTimeout(resolve, ms)
+        if (isfun(get(t, 'unref'))) {
+            t.unref()
+        }
+    })
+}
 
 
 /**
@@ -23,17 +39,21 @@ let waits = [50, 100, 200, 400, 800, 1600]
  * @param {Object} [opt={}] 輸入設定物件, 預設{}
  * @param {Function} [opt.canRetry=()=>true] 輸入占用類錯誤時是否重試之判定函數, 供呼叫端排除「同碼而非占用」者(如 Windows 上目標為資料夾時改名亦回 EPERM)
  * @param {Function} [opt.wait=null] 輸入等待函數(ms)=>Promise, 供呼叫端以可中止之延遲代之; 其 reject 即停止重試並以該原因 reject
+ * @param {Boolean} [opt.background=false] 輸入是否無人等待其結果, 為 true 者於 7 次嘗試用盡後續試 3 次(其等待之計時器不使行程延後結束)
  * @returns {Promise} 回傳 Promise, resolve 為成功之該次之值, reject 為最後一次之原因(原樣)
  */
-function retryOnBusy(fun, { canRetry = () => true, wait = null } = {}) {
+function retryOnBusy(fun, { canRetry = () => true, wait = null, background = false } = {}) {
+    let ws = background ? [...waits, ...waitsBackground] : waits
     return pmRetry(fun, {
-        maxAttempts: waits.length + 1,
+        maxAttempts: ws.length + 1,
         shouldRetry: (r) => codesBusy.includes(get(r, 'reason.code')) && canRetry(),
         delayMs: async(n) => {
-            if (wait === null) {
-                return waits[n - 1]
+            let ms = ws[n - 1]
+            let f = wait === null && n > waits.length ? delayBackground : wait
+            if (f === null) {
+                return ms
             }
-            await wait(waits[n - 1])
+            await f(ms)
             return 0
         },
     })

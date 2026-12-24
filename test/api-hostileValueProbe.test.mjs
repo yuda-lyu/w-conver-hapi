@@ -507,7 +507,7 @@ describe('api-hostileValueProbe', function() {
         }
 
         //伺服端: 一個選項一個形狀起一台(同埠依序重用); port 與 pathUploadTemp 除外(無效即退預設 8080 或 repo 根之 uploadTemp)
-        for (let name of ['apiName', 'useInert', 'tokenType', 'sizeSlice', 'sizeMsg', 'corsOrigins', 'delayForSlice', 'verifyConn']) {
+        for (let name of ['apiName', 'useInert', 'tokenType', 'sizeSlice', 'sizeMsg', 'maxNodes', 'maxSizeUpload', 'corsOrigins', 'delayForSlice', 'checkTimeoutMs', 'verifyConn']) {
             for (let [sk, f] of Object.entries(optShapes)) {
                 it(`伺服端 ${name} / ${sk}: 建構不拋錯、ready 為 true、${name === 'verifyConn' ? '所有 API 一律拒絕(permission denied)並告知' : '服務照常'}`, async function() {
                     this.timeout(20000)
@@ -543,8 +543,12 @@ describe('api-hostileValueProbe', function() {
                         else if (name === 'useInert') {
                             assert.strict.deepEqual(evs.some((e) => e.includes('invalid useInert')), true, tag)
                         }
+                        else if (name === 'maxSizeUpload') {
+                            //R26: 有給而無效 → 上傳相關請求一律拒絕(見 api-maxSizeUpload)+ 告知, 不得退回不限制; 其他功能照常
+                            assert.strict.deepEqual(evs, ['invalid maxSizeUpload: must be a positive integer, all upload requests will be rejected'], tag)
+                        }
                         else {
-                            //其餘選項(apiName、tokenType、sizeSlice、sizeMsg、delayForSlice): 無效值取預設, 服務照常、不發事件(R4)
+                            //其餘選項(apiName、tokenType、sizeSlice、sizeMsg、maxNodes、delayForSlice、checkTimeoutMs): 無效值取預設, 服務照常、不發事件(R4)
                             assert.strict.deepEqual(evs, [], tag)
                         }
                     }

@@ -26,7 +26,7 @@ let { portOf } = wPorts
  * 同步一律以事件或注入點為之, 不以固定毫秒。
  */
 describe('api-downloadAtomic', function() {
-    this.timeout(20000)
+    this.timeout(60000)
 
     let port = portOf('api-downloadAtomic')
     let root = path.resolve('./test/_tmp/api-downloadAtomic')
@@ -60,11 +60,11 @@ describe('api-downloadAtomic', function() {
     //mkErr, 帶錯誤碼之底層錯誤
     let mkErr = (code) => Object.assign(new Error(`${code}: injected`), { code })
 
-    //waitFor, 等條件成立(每 5ms 判定), 逾時即失敗並印出等待對象
+    //waitFor, 等條件成立(每 5ms 判定), 逾時即失敗並印出等待對象; 上限須大於刪除暫存檔之背景重試合計(25550ms, 見 unit-retryOnBusy)
     let waitFor = async(f, msg) => {
         let t0 = Date.now()
         while (!f()) {
-            if (Date.now() - t0 > 10000) {
+            if (Date.now() - t0 > 40000) {
                 assert.fail(`等待逾時: ${msg}`)
             }
             await w.delay(5)
@@ -185,11 +185,11 @@ describe('api-downloadAtomic', function() {
 
     //fastWaits, 把占用重試之等待(間隔本身見 unit-retryOnBusy)縮為 1ms 並記錄所用之間隔, 供「用盡」之案
     let waits = [50, 100, 200, 400, 800, 1600]
-    let fastWaits = async(fun) => {
+    let fastWaits = async(fun, ws = waits) => {
         let _setTimeout = globalThis.setTimeout
         let ms = []
         globalThis.setTimeout = (f, t, ...args) => {
-            if (waits.includes(t)) {
+            if (ws.includes(t)) {
                 ms.push(t)
                 return _setTimeout(f, 1, ...args)
             }
@@ -454,6 +454,26 @@ describe('api-downloadAtomic', function() {
         await waitFor(() => fs.readdirSync(o.fd).length === 1, '暫存檔於占用解除後刪除')
         checkOnly(o, old, '刪除重試後')
         assert.strict.deepEqual(nUnlink, 3)
+    })
+
+    it('刪除暫存檔時占用久於一般之重試(7 次皆失敗): 於背景續試, 解除後刪除, 不影響拒絕值', async function() {
+        hookUnlink = (n) => {
+            if (n <= 7) {
+                throw mkErr('EBUSY')
+            }
+        }
+        let o = null
+        let ms = await fastWaits(async() => {
+            o = start()
+            await half()
+            ctls[0].fail()
+            let r = await o.done
+            assert.strict.deepEqual(r.ok, false)
+            assert.strict.deepEqual(String(r.v).includes('EBUSY'), false, `拒絕值須為傳輸失敗之原因: ${String(r.v)}`)
+            await waitFor(() => fs.readdirSync(o.fd).length === 1, '暫存檔於占用解除後刪除')
+        }, [...waits, 3200])
+        checkOnly(o, old, '背景續試後')
+        assert.strict.deepEqual([ms, nUnlink], [[...waits, 3200], 8])
     })
 
     it('刪除暫存檔始終失敗: 仍以傳輸失敗之原因拒絕, 不成未處理之 rejection', async function() {

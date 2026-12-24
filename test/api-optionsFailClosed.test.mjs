@@ -214,7 +214,7 @@ describe('api-optionsFailClosed', function() {
             let hs = Hapi.server()
             let evs = []
             let nApp = 0
-            let wsv = new WConverhpServer({ serverHapi: hs, delayForSlice: 0, verifyConn: () => bAllow, ...('pathUploadTemp' in o ? { pathUploadTemp: o.pathUploadTemp } : {}) }) //「未給」之案為鍵不存在
+            let wsv = new WConverhpServer({ serverHapi: hs, delayForSlice: 0, verifyConn: () => bAllow, ...o, ...('pathUploadTemp' in o ? { pathUploadTemp: o.pathUploadTemp } : {}) }) //「未給」之案為鍵不存在
             wsv.on('error', (e) => evs.push(String(e)))
             wsv.on('execute', (func, input, pm) => pm.resolve({ ok: 1 }))
             wsv.on('upload', (input, pm) => {
@@ -280,6 +280,18 @@ describe('api-optionsFailClosed', function() {
                 assert.strict.deepEqual(r.ls, [], `${label}: 不得於工作目錄建立資料夾`)
                 assert.strict.deepEqual(r.main.out.success.output, { ok: 1 }, `${label}: /main 須照常`)
                 assert.strict.deepEqual(r.dwgfn.returnType, 'success', `${label}: 下載相關路由須照常`)
+            }
+        })
+
+        it('maxSizeUpload 無效者(預設為不限): 同樣一律拒絕上傳相關請求並告知一則, 不退回不限制; 其他功能照常', async function() {
+            for (let v of [0, -1, 1.5, 'x', '', false, [], {}, Infinity, 5n, Symbol('x')]) { //末二者無法轉為數值, 不得使建構子拋錯
+                let r = await run({ pathUploadTemp: './up', maxSizeUpload: v })
+                assert.strict.deepEqual(r.evsInit, ['invalid maxSizeUpload: must be a positive integer, all upload requests will be rejected'], String(v))
+                for (let k of ['slc', ...Object.keys(ulctrModes)]) {
+                    assert.strict.deepEqual(r.rs[k], { status: 200, returnType: 'error', out: { error: 'upload is unavailable', retryable: false } }, `${String(v)}: ${k}`)
+                }
+                assert.strict.deepEqual([r.evs, r.nApp], [[], 0], String(v))
+                assert.strict.deepEqual([r.main.out.success.output, r.dwgfn.returnType], [{ ok: 1 }, 'success'], String(v))
             }
         })
 

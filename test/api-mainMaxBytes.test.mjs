@@ -14,12 +14,12 @@ let { portOf } = wPorts
  * 單次請求本體上限
  *   - /main(execute): opt.sizeMsg
  *     - 真實 client(帶 Content-Length): 超限 → 'Payload Too Large', execute 事件不觸發; 未超限正常
- *     - chunked 無 Content-Length: hapi 之 maxBytes 不會預判(實測), 伺服器須自行計數 → 413
+ *     - chunked 無 Content-Length: 無從以標頭預判, 伺服器須自行計數 → 413
  *     - 預設值 100MB: 以 chunked 50MB 接受 / 100MB u8a 拒絕驗證
  *   - /ulctr、/dwgfn、/dw(控制用 JSON): 取 opt.sizeMsg 與各自固定上限之小者(固定上限見 test/api-controlBody.test.mjs), 收取方式與 /main 相同
  *     - 帶 Content-Length: 超限 → 413
  *     - chunked 無 Content-Length: 伺服器自行計數, 超限後丟棄其餘本體並於讀完回 413(原由 hapi 於讀取時計數而中斷連線, 前端得 ECONNRESET 而非 413)
- *   - /slc(切片): 上限為 opt.sizeSlice, 等於 sizeSlice 接受; 超過 → 413 且不得留下切片檔(帶 Content-Length 由 hapi 預判, chunked 由伺服器自行計數)
+ *   - /slc(切片): 上限為 opt.sizeSlice, 等於 sizeSlice 接受; 超過 → 413 且不得留下切片檔(帶 Content-Length 以標頭預判, chunked 自行計數; 皆於驗證通過後由本套件判定, 見 test/api-overLimit.test.mjs)
  *     - 前後端 sizeSlice 不一致: upload 須於 check-total-hash 階段以明確訊息(sizeSlice mismatch)終止, 不得走到 /slc 才被 413
  *     - 切片寫入失敗(pathUploadTemp 被清): 須回錯誤而非讓伺服器行程崩潰, 伺服器後續請求須仍可服務
  */
@@ -160,7 +160,7 @@ describe('api-mainMaxBytes', function() {
         assert.strict.deepEqual(nExec, 0)
     })
 
-    it('chunked 無 Content-Length 之超限本體亦須回 413(hapi 不預判, 伺服器須自行計數)', async function() {
+    it('chunked 無 Content-Length 之超限本體亦須回 413(無從預判, 伺服器須自行計數)', async function() {
         this.timeout(20000)
         nExec = 0
         let r = await raw(port, '/api/main', 'application/octet-stream', 'Transfer-Encoding: chunked', toChunked(mkBody(2 * 1024 * 1024), 64 * 1024))
@@ -176,8 +176,8 @@ describe('api-mainMaxBytes', function() {
         assert.strict.deepEqual(nExec, 1)
     })
 
-    //預設值(100MB)之驗證走 chunked 無 Content-Length: 此路徑不經 hapi 標頭預判, 只由本套件之計數決定, 結果確定
-    //(只送標頭不送本體之請求, hapi 不會立即預判, 不可用來驗證)
+    //預設值(100MB)之驗證走 chunked 無 Content-Length: 此路徑只由本套件之計數決定
+    //(只送標頭不送本體之請求, 超限者須待本體收完或滿 60 秒才回 413, 不宜用來驗證)
 
     it('未設定時預設上限須為 100MB: 50MB 之本體須被接受(不得 413)', async function() {
         this.timeout(60000)

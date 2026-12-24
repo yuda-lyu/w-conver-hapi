@@ -29,7 +29,7 @@ let { portOf } = wPorts
  * 請求之終結以外部 serverHapi 之 response 事件觀察(斷線之請求前端收不到回應)。同步一律以事件或注入點為之, 不以固定毫秒。
  */
 describe('api-sliceParallel', function() {
-    this.timeout(20000)
+    this.timeout(60000)
 
     let port = portOf('api-sliceParallel')
     let base = `http://127.0.0.1:${port}`
@@ -65,7 +65,8 @@ describe('api-sliceParallel', function() {
     let mkErr = (code) => Object.assign(new Error(`${code}: injected, '${fd}'`), { code })
 
     //waitFor, 等條件成立(每 5ms 判定), 逾時即失敗並印出等待對象; msWait 只是失敗時之上限, 通過者於條件成立當下即續行
-    let msWait = 10000
+    //須大於刪除暫存檔之背景重試合計(25550ms, 見 unit-retryOnBusy): 防毒真的占用該檔者, 於重試期間內仍屬正常
+    let msWait = 40000
     let waitFor = async(f, msg) => {
         let t0 = Date.now()
         while (!f()) {
@@ -552,14 +553,14 @@ describe('api-sliceParallel', function() {
                         assert.strict.deepEqual(fs.existsSync(fp) && fs.readFileSync(fp).equals(old), true, '他方已完成之片須逐位不變')
                     }
 
-                    //前端所得與事件數; 回前端之訊息為固定字面(不含伺服器路徑與底層原因)
+                    //前端所得與事件數; 回前端之訊息為固定字面(不含第幾片、識別、伺服器路徑與底層原因), 事件則帶之
                     let msgWrite = `write chunk[1/2] of packageId[${packageId}] error`
                     let exp = {
                         '成功': { res: { aborted: false, status: 200, returnType: 'success', out: { success: `chunk[1/2] of packageId[${packageId}] done` } }, ev: [] },
                         '請求中斷': { res: { aborted: true }, ev: [`receive chunk[1/2] of packageId[${packageId}] error: `] },
                         '超限': { res: { aborted: false, status: 413, returnType: undefined, out: { statusCode: 413, error: 'Request Entity Too Large', message: `Payload content length greater than maximum allowed: ${sizeSlice}` } }, ev: [] },
-                        '寫入失敗': { res: { aborted: false, status: 200, returnType: 'error', out: { error: msgWrite } }, ev: [`${msgWrite}: ENOSPC`] },
-                        '改名失敗': { res: { aborted: false, status: 200, returnType: 'error', out: { error: msgWrite } }, ev: [`${msgWrite}: EPERM`] },
+                        '寫入失敗': { res: { aborted: false, status: 200, returnType: 'error', out: { error: 'write chunk error' } }, ev: [`${msgWrite}: ENOSPC`] },
+                        '改名失敗': { res: { aborted: false, status: 200, returnType: 'error', out: { error: 'write chunk error' } }, ev: [`${msgWrite}: EPERM`] },
                     }[result]
                     assert.strict.deepEqual(r, exp.res)
                     assert.strict.deepEqual(errs.length, exp.ev.length, JSON.stringify(errs))
@@ -627,7 +628,7 @@ describe('api-sliceParallel', function() {
         let f = await mkFile(50)
         fs.mkdirSync(fpOf(f.packageId, 0))
         let r = await sendSlice({ packageId: f.packageId, chunkIndex: 0, chunkTotal: f.chunkTotal, body: f.slices[0] })
-        assert.strict.deepEqual(r.out, { error: `write chunk[1/2] of packageId[${f.packageId}] error` })
+        assert.strict.deepEqual(r.out, { error: 'write chunk error' })
         await waitFor(() => temps().length === 0, '暫存檔已刪')
         assert.strict.deepEqual(nRename, 1)
         assert.strict.deepEqual(errs.length, 1, JSON.stringify(errs))
@@ -645,7 +646,7 @@ describe('api-sliceParallel', function() {
             return null
         }
         let r = await sendSlice({ packageId: f.packageId, chunkIndex: 0, chunkTotal: f.chunkTotal, body: f.slices[0] })
-        assert.strict.deepEqual(r.out, { error: `write chunk[1/2] of packageId[${f.packageId}] error` })
+        assert.strict.deepEqual(r.out, { error: 'write chunk error' })
         await waitFor(() => tracked.length === 1 && tracked[0].ws.closed === true, '寫入串流關閉')
         assert.strict.deepEqual(await execMain(), { func: 'ping' }) //close 事件之後續處理已執行完畢
         assert.strict.deepEqual([nUnlink, nRename], [0, 0], '非本請求建立者不得刪除或改名')
@@ -667,6 +668,28 @@ describe('api-sliceParallel', function() {
         await waitFor(() => nRes === 1 && temps().length === 0, '暫存檔於占用解除後刪除')
         assert.strict.deepEqual(nUnlink, 3)
         assert.strict.deepEqual(diags.filter((d) => d.label === 'apiUploadSlice remove temp err'), [])
+        assert.strict.deepEqual(errs.length, 1, JSON.stringify(errs))
+    })
+
+    it('刪除自己之暫存檔時占用久於一般之重試(7 次皆失敗): 於背景續試, 解除後刪除且不輸出診斷', async function() {
+        let f = await mkFile(54)
+        hookUnlink = async(n) => {
+            if (n <= 7) {
+                throw mkErr('EBUSY')
+            }
+        }
+        let _setTimeout = globalThis.setTimeout
+        globalThis.setTimeout = (f, t, ...args) => _setTimeout(f, [50, 100, 200, 400, 800, 1600, 3200].includes(t) ? 1 : t, ...args) //間隔本身見 unit-retryOnBusy
+        try {
+            let b = await halfSlice({ packageId: f.packageId, chunkIndex: 0, chunkTotal: f.chunkTotal, body: f.slices[0] })
+            b.req.destroy()
+            await waitFor(() => nRes === 1 && (temps().length === 0 || diags.some((d) => d.label === 'apiUploadSlice remove temp err')), '暫存檔於占用解除後刪除')
+        }
+        finally {
+            globalThis.setTimeout = _setTimeout
+        }
+        assert.strict.deepEqual(diags.filter((d) => d.label === 'apiUploadSlice remove temp err'), [])
+        assert.strict.deepEqual([temps(), nUnlink], [[], 8])
         assert.strict.deepEqual(errs.length, 1, JSON.stringify(errs))
     })
 

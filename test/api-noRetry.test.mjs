@@ -110,7 +110,7 @@ describe('api-noRetry', function() {
         let h = 'a1b2c3d4e5f60718'
         let slcHd = (o) => ({ 'chunk-index': '0', 'chunk-total': '1', 'package-id': h, ...o })
         let cases = [
-            ['/ulctr mode', () => postJson('/ulctr', { mode: 'nope', fileHash: h }), 'invalid mode[nope] in payload'],
+            ['/ulctr mode', () => postJson('/ulctr', { mode: 'nope', fileHash: h }), 'invalid mode in payload'],
             ['/ulctr fileHash', () => postJson('/ulctr', { mode: 'check-total-hash', fileHash: '../x' }), 'invalid fileHash in payload'],
             ['/ulctr chunkTotal', () => postJson('/ulctr', { mode: 'merge-slices-push', fileHash: h, chunkTotal: 'x' }), 'invalid chunkTotal in payload'],
             ['/slc chunkIndex', () => post('/slc', Buffer.alloc(10), slcHd({ 'Content-Type': 'application/octet-stream', 'chunk-index': 'x' })), 'invalid chunkIndex in headers'],

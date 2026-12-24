@@ -26,7 +26,7 @@ let { allRoutes } = axes
  * 判定方式: 於 verifyConn 被呼叫當下(以及其非同步等待之後)檢視請求串流是否被讀過(readableDidRead), 不以時間判定。
  * 路由之成員由伺服器之路由表列舉而與 allRoutes 比對, 日後新增路由而未列入軸者即失敗。
  *
- * 帶 Content-Length 而超過上限者由 hapi 只憑標頭拒絕(413): 本體不緩衝、verifyConn 不被呼叫、0 則事件, 為「驗證前拒絕」之等效結果, 五條 POST 路由相同。
+ * 本體超過上限者亦先驗證: 未通過者 permission denied, 通過者 413(2026-12-24 起; 原帶 Content-Length 者由 hapi 於驗證前收下並丟棄本體)。收取與丟棄之細節見 test/api-overLimit.test.mjs。
  */
 describe('api-verifyBeforeBody', function() {
     this.timeout(60000)
@@ -133,6 +133,7 @@ describe('api-verifyBeforeBody', function() {
     //bodies, 本體之種類; over 為逾該伺服器各路由上限者
     let bodies = {
         '小本體': (r) => r,
+        '超過上限(帶 Content-Length)': (r) => ({ ...r, body: Buffer.concat([r.body, Buffer.alloc(SIZE_MSG * 2, 32)]) }),
         '超過上限(無 Content-Length)': (r) => ({ ...r, body: Buffer.concat([r.body, Buffer.alloc(SIZE_MSG * 2, 32)]), chunked: true }),
         '壓縮本體': (r) => ({ ...r, headers: { ...r.headers, 'Content-Encoding': 'gzip' }, body: zlib.gzipSync(r.body) }),
         '非 JSON': (r) => ({ ...r, body: Buffer.from('{"mode":') }),
@@ -177,20 +178,23 @@ describe('api-verifyBeforeBody', function() {
 
         }
 
-        it(`${name}: 帶 Content-Length 而超過上限者只憑標頭回 413, verifyConn 不被呼叫且 0 則事件(五條 POST 路由相同)`, async function() {
+        it(`${name}: 通過驗證而本體超過上限者(帶與不帶 Content-Length)回 413, 驗證時本體尚未被讀取, 0 則 error 事件且不觸發應用端(五條 POST 路由相同)`, async function() {
             let m = modes[name]
             for (let k of keys.filter((v) => allRoutes[v].reqBody !== 'none')) {
-                reset(m)
-                let rq = reqOf(k, m.port)
-                let r = await send({ ...rq, body: Buffer.concat([rq.body, Buffer.alloc(SIZE_MSG * 2, 32)]) })
-                assert.strict.deepEqual(r.status, 413, `${k}: ${JSON.stringify(r)}`)
-                assert.strict.deepEqual({ seen: m.seen, errs: m.errs, handlers: m.handlers, apps: m.apps }, { seen: [], errs: [], handlers: [], apps: [] }, k)
+                for (let chunked of [false, true]) {
+                    reset(m)
+                    let rq = reqOf(k, m.port)
+                    let r = await send({ ...rq, headers: { ...rq.headers, 'x-pass': '1' }, body: Buffer.concat([rq.body, Buffer.alloc(SIZE_MSG * 2, 32)]), chunked })
+                    assert.strict.deepEqual(r.status, 413, `${k}: ${JSON.stringify(r)}`)
+                    let unread = { isStream: true, didRead: false }
+                    assert.strict.deepEqual({ seen: m.seen, errs: m.errs, handlers: m.handlers, apps: m.apps }, { seen: [{ apiType: allRoutes[k].apiType, first: unread, then: unread }], errs: [], handlers: [allRoutes[k].api], apps: [] }, `${k} chunked[${chunked}]`)
+                }
             }
         })
 
-        it(`${name}: 不合格式之 Content-Type 於控制類路由亦先驗證(未通過者 permission denied, 不洩漏本體之判定結果)`, async function() {
+        it(`${name}: 不合格式之 Content-Type 於五條 POST 路由亦先驗證(未通過者 permission denied, 不洩漏本體之判定結果)`, async function() {
             let m = modes[name]
-            for (let k of jsonKeys) {
+            for (let k of keys.filter((v) => allRoutes[v].reqBody !== 'none')) {
                 reset(m)
                 let rq = reqOf(k, m.port)
                 let r = await send({ ...rq, headers: { ...rq.headers, 'Content-Type': 'abc' } })

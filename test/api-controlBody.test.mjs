@@ -159,16 +159,16 @@ describe('api-controlBody', function() {
                 okOf(await hit(name, k, padTo(goodOf(k), max)), k, '等於上限')
                 okOf(await hit(name, k, padTo(goodOf(k), max), { chunked: true }), k, '等於上限(無 Content-Length)')
                 let expect = { statusCode: 413, error: 'Request Entity Too Large', message: `Payload content length greater than maximum allowed: ${max}` }
-                for (let [chunked, nVerify] of [[false, 0], [true, 1]]) {
+                for (let chunked of [false, true]) { //兩者皆於驗證通過後判定, 故 verifyConn 皆為一次(帳本 R38)
                     let r = await hit(name, k, padTo(goodOf(k), max + 1), { chunked })
-                    assert.strict.deepEqual({ status: r.status, o: JSON.parse(r.text || 'null'), returnType: r.returnType, errs: r.errs, nApp: r.nApp, nVerify: r.nVerify }, { status: 413, o: expect, returnType: undefined, errs: [], nApp: 0, nVerify }, `chunked[${chunked}]`)
+                    assert.strict.deepEqual({ status: r.status, o: JSON.parse(r.text || 'null'), returnType: r.returnType, errs: r.errs, nApp: r.nApp, nVerify: r.nVerify }, { status: 413, o: expect, returnType: undefined, errs: [], nApp: 0, nVerify: 1 }, `chunked[${chunked}]`)
                 }
             })
         }
 
-        it(`/${k} 外部 serverHapi 另設 routes.payload.failAction 為 ignore 時, 超過上限者仍為 413 而不進入路由`, async function() {
+        it(`/${k} 外部 serverHapi 另設 routes.payload.failAction 為 ignore 時, 超過上限者仍為 413 而不觸發應用端`, async function() {
             let r = await hit('ext', k, padTo(goodOf(k), SMALL + 1))
-            assert.strict.deepEqual({ status: r.status, nVerify: r.nVerify, errs: r.errs, nApp: r.nApp }, { status: 413, nVerify: 0, errs: [], nApp: 0 })
+            assert.strict.deepEqual({ status: r.status, nVerify: r.nVerify, errs: r.errs, nApp: r.nApp }, { status: 413, nVerify: 1, errs: [], nApp: 0 })
             okOf(await hit('ext', k, goodOf(k)), k, '對照組')
         })
 
@@ -210,7 +210,7 @@ describe('api-controlBody', function() {
             }
             let r = await hit('def', k, '{}')
             assert.strict.deepEqual({ status: r.status, returnType: r.returnType, retryable: r.retryable, r: r.o.retryable, errs: r.errs }, { status: 200, returnType: 'error', retryable: 'false', r: false, errs: [] })
-            assert.strict.deepEqual(/^invalid (mode\[\]|fileId) in payload$/.test(r.o.error), true, r.o.error)
+            assert.strict.deepEqual(/^invalid (mode|fileId) in payload$/.test(r.o.error), true, r.o.error)
         })
 
         it(`/${k} 名為 __proto__ 之鍵(頂層、巢狀、陣列內、以跳脫表達、冒號前有空白)為無效封包; 字串值內之同名文字與相近之鍵不受影響`, async function() {
@@ -248,7 +248,7 @@ describe('api-controlBody', function() {
         let param = (error) => ({ status: 200, returnType: 'error', o: { error, retryable: false }, errs: [] })
         let fail = (error) => ({ status: 200, returnType: 'error', o: { error }, errs: [] })
         for (let [body, expect] of [
-            [{ fileHash }, param('invalid mode[] in payload')],
+            [{ fileHash }, param('invalid mode in payload')],
             [{ mode: 'check-total-hash', fileSize: 1 }, param('invalid fileHash in payload')],
             [{ mode: 'check-slices-hash', fileSliceHashs: ['a'] }, param('invalid fileHash in payload')],
             [{ mode: 'merge-slices-push', chunkTotal: 1 }, param('invalid fileHash in payload')],

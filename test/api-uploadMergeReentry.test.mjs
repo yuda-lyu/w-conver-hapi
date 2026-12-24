@@ -51,6 +51,7 @@ describe('api-uploadMergeReentry', function() {
     }
 
     //pollUntilSettled, 每 200ms 問一次 merge-slices-get, 直到 state 不是 merging 或逾時
+    //逾時僅防懸置, 完成時立即返回; 整機滿載時 200 片之合併實測逾 15 秒
     let pollUntilSettled = async(queueId, limit, h) => {
         let t0 = Date.now()
         let last = null
@@ -106,12 +107,12 @@ describe('api-uploadMergeReentry', function() {
     })
 
     it('合併完成後重複 push 須為 no-op: 合併檔不得被截斷, 不得產生 .error, get 仍回 success', async function() {
-        this.timeout(20000)
+        this.timeout(170000)
         nUpload = 0
         let h = await putSlices([Buffer.alloc(sizeSlice, 1), Buffer.alloc(sizeSlice, 2), Buffer.alloc(100, 3)])
         let fp = path.resolve(pathUploadTemp, h)
         let q1 = await push(h, 3)
-        let r1 = await pollUntilSettled(q1, 8000, h)
+        let r1 = await pollUntilSettled(q1, 60000, h)
         assert.strict.deepEqual(r1.state, 'success', JSON.stringify(r1))
         assert.strict.deepEqual(fs.statSync(fp).size, sizeSlice * 2 + 100)
         assert.strict.deepEqual(await hashOfFile(fp), h)
@@ -124,13 +125,13 @@ describe('api-uploadMergeReentry', function() {
         assert.strict.deepEqual(fs.existsSync(`${fp}.done`), true)
         assert.strict.deepEqual(fs.statSync(fp).size, sizeSlice * 2 + 100, '合併檔不得被截斷')
         assert.strict.deepEqual(await hashOfFile(fp), h)
-        let r2 = await pollUntilSettled(q2, 8000, h)
+        let r2 = await pollUntilSettled(q2, 60000, h)
         assert.strict.deepEqual(r2.state, 'success', JSON.stringify(r2))
         assert.strict.deepEqual(r2.msg, 'ok')
     })
 
     it('合併進行中重複 push 須為 no-op: 最終只有一次合併之結果, 不得產生 .error, 切片須全部被刪除', async function() {
-        this.timeout(30000)
+        this.timeout(170000)
         nUpload = 0
         let parts = []
         for (let i = 0; i < 200; i++) { //200 片使合併耗時足以讓第二次 push 落在進行中
@@ -141,13 +142,13 @@ describe('api-uploadMergeReentry', function() {
         let q1 = await push(h, 200)
         await w.delay(30)
         let q2 = await push(h, 200) //合併進行中之重複 push
-        let r1 = await pollUntilSettled(q1, 15000, h)
+        let r1 = await pollUntilSettled(q1, 60000, h)
         assert.strict.deepEqual(r1.state, 'success', JSON.stringify(r1))
         assert.strict.deepEqual(fs.existsSync(`${fp}.error`), false, '不得產生 .error')
         assert.strict.deepEqual(fs.statSync(fp).size, sizeSlice * 200)
         assert.strict.deepEqual(await hashOfFile(fp), h, '合併檔內容須正確')
         assert.strict.deepEqual(remainSlices(h), [], '切片須全部被刪除')
-        let r2 = await pollUntilSettled(q2, 8000, h)
+        let r2 = await pollUntilSettled(q2, 60000, h)
         assert.strict.deepEqual(r2.state, 'success', JSON.stringify(r2))
     })
 

@@ -40,7 +40,10 @@ describe('api-optionsNumericString', function() {
             pathUploadTemp,
             sizeSlice: `${sizeSlice}`,
             sizeMsg: `${100 * 1024 * 1024}`,
+            maxNodes: '5000000',
+            maxSizeUpload: `${100 * 1024 * 1024}`,
             delayForSlice: '10',
+            checkTimeoutMs: '10000',
             verifyConn: async({ authorization }) => {
                 return w.isestr(w.strdelleft(authorization, 7))
             },

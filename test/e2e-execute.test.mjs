@@ -8,7 +8,9 @@ import wPorts from './tools/ports.mjs'
 
 let { portOf } = wPorts
 
-let { HOST, projRoot, launchBrowser, buildClientBundle, writePage, startServer } = setup
+let { HOST, projRoot, launchBrowser, buildClientBundle, writePage, startServer, registerCleanup } = setup
+
+registerCleanup()
 
 
 /**

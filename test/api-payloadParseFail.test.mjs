@@ -71,7 +71,7 @@ describe('api-payloadParseFail', function() {
     it('對照組: 合法 JSON 照常進 handler(/ulctr 之 invalid mode 為參數錯誤, 0 則事件)', async function() {
         let r = await post('ulctr', JSON.stringify({ mode: 'nope' }))
         assert.strict.deepEqual(r.status, 200)
-        assert.strict.deepEqual(r.o, { error: 'invalid mode[nope] in payload', retryable: false })
+        assert.strict.deepEqual(r.o, { error: 'invalid mode in payload', retryable: false })
         assert.strict.deepEqual(r.nErrs, 0)
     })
 

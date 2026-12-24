@@ -163,7 +163,7 @@ async function saveStreamToFile(streamRecv, fdDownload, filename, scope) {
             return
         }
         bRemoved = true
-        retryOnBusy(() => fs.unlinkSync(fpTemp))
+        retryOnBusy(() => fs.unlinkSync(fpTemp), { background: true })
             .catch(() => {})
     }
 
@@ -260,12 +260,12 @@ function classifyFailure(res) {
  * @param {Integer} [opt.sizeSlice=1024*1024] 輸入切片上傳檔案之切片檔案大小整數，單位為Byte，預設為1024*1024。須與伺服器之sizeSlice一致，伺服器以其sizeSlice為單一切片請求上限並據以判定切片是否完整，不一致時upload會於check-total-hash階段以sizeSlice mismatch訊息終止。須為安全整數，Infinity與超出安全範圍者視為無效取預設
  * @param {Integer} [opt.timeout=5*60*1000] 輸入最長等待時間整數，單位ms，預設為5*60*1000、為5分鐘。交予axios之timeout：於nodejs為socket閒置逾時（有資料往來即不計時），於瀏覽器為XHR之**整個請求**上限（含本體傳輸時間，故瀏覽器以blob模式下載或execute傳輸大檔時須依檔案大小與頻寬調大或給0）；0為不逾時；須為安全整數，Infinity與超出安全範圍者視為無效取預設；另受計時器上限2147483647約束，超過者亦取預設。不可用Infinity或超大數字表示不逾時(axios會於請求送出前即拋錯，超大數字則因計時器溢位而立即逾時)，不逾時請給0
  * @param {Integer} [opt.retryMain=3] 輸入主要控制器傳輸失敗重試次數整數，預設為3。凡失敗皆重試（含伺服器不穩、傳輸不穩、狀態不穩如permission denied與應用端reject），僅可證明不需重試之錯誤除外：伺服器標示retryable為false之參數檢核類錯誤，與HTTP 413(指本套件之請求所收到之HTTP狀態；應用端或getToken交出之值不論形狀皆不據以判定，如{response:{status:413}}照常重試)。須為安全整數，Infinity與超出安全範圍者視為無效取預設；上限為20，超過者截為20（退避延遲為指數成長，次數無上限會使單次等待成長至數小時乃至溢位計時器）
- * @param {Integer} [opt.retryUpload=10] 輸入切片上傳檔案傳輸失敗重試次數整數，預設為10。重試範圍同retryMain，為每一次請求(含合併輪詢中之每一條查詢)之重試次數，非整個upload之總上限；合併完成後應用端upload事件拒絕時，依重試原則持續輪詢直到應用端接受為止。須為安全整數，Infinity與超出安全範圍者視為無效取預設；上限為20，超過者截為20
+ * @param {Integer} [opt.retryUpload=10] 輸入切片上傳檔案傳輸失敗重試次數整數，預設為10。重試範圍同retryMain，為每一次請求(含合併輪詢中之每一條查詢)之重試次數，非整個upload之總上限；另切片送出失敗而輸入之檔案已讀不到者(如上傳途中被刪除、清空、改動)不重試，以讀取之錯誤訊息拒絕並發一則error事件，檔案只是短暫被鎖住者亦同；合併完成後應用端upload事件拒絕時，依重試原則持續輪詢直到應用端接受為止。須為安全整數，Infinity與超出安全範圍者視為無效取預設；上限為20，超過者截為20
  * @param {Integer} [opt.retryDownload=2] 輸入下載檔案傳輸失敗重試次數整數，預設為2。重試範圍同retryMain；瀏覽器以下載管理器下載(downloadByManager=true)時僅涵蓋取檔名之請求，實際下載交由瀏覽器不在此重試範圍。須為安全整數，Infinity與超出安全範圍者視為無效取預設；上限為20，超過者截為20
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，於重試退避與合併輪詢之內部事件發生當下同步呼叫，供測試與診斷以事件(而非等待毫秒)同步，非函數、async generator函數與讀取即拋錯之值時忽略(不呼叫)。e為凍結之事件物件{ type, ... }，欄位皆為原始值快照；type為'retry-wait'時為即將退避等待(含n為第幾次重試、delayMs為等待毫秒)，'retry'時為退避結束即將重試(含n)，'poll-tick'時為合併輪詢之每個2秒週期(含busy為前一條查詢是否仍在途而本週期不發)，'poll-result'時為一條合併查詢已有結果(含state為'success'、'error'、'pending'(伺服器回應尚未完成合併)或'fail'(查詢本身失敗，如網路斷訊，持續輪詢))，'poll-stop'時為合併輪詢已停止(含reason為'success'、'error'或'abort')。回調不帶接收者呼叫，其拋錯與回傳值(含rejection)皆忽略，不影響請求與結果；中止後不再通知重試事件，合併輪詢則僅通知一次reason為'abort'之'poll-stop'，在途查詢之結果不再通知。預設null
  * @param {Boolean} [opt.logDetail=false] 輸入診斷輸出是否於console改輸出遮罩後之細節，須為true才生效，預設false。本套件於console之診斷輸出(重試退避提示、伺服器回應形狀不合之診斷、error監聽器拋錯之通報)預設一律只輸出固定詞彙與安全摘要(型別、鍵名、錯誤類別與代碼)，不輸出回應物件、錯誤訊息原文、請求內容等資料值；true時改輸出經wsemi遮罩(憑證鍵名之值與token=值等憑證樣式)後之細節，其餘內容原樣，故不宜長期開啟
  * @param {Function} [opt.funLog=null] 輸入診斷輸出函數，格式為(label, safe, detail)=>{}，預設null。給函數時本套件之診斷輸出(同logDetail所列)只交給它而不寫console(傳入()=>{}即關閉console輸出；logDetail不作用)；label為固定詞彙之字串，safe為安全摘要純物件(可能為undefined)，detail為遮罩後之細節(該則診斷無細節時不傳)。其拋錯與回傳值(含rejection)皆忽略，不影響請求與結果
- * @returns {Object} 回傳事件物件，可使用函數execute、upload、download，可監聽事件error。**監聽器須為同步函數，不可為async函數、亦不可回傳promise**：事件派發依EventEmitter規範丟棄監聽器之回傳值，其rejection無人觀察，於nodejs即unhandledRejection而使行程崩潰。upload之input可為Blob、File、ArrayBuffer、ArrayBufferView(以位元組計)或字串(以UTF-8位元組計)，其餘以錯誤拒絕並發error事件。**error事件之契約：每一次請求嘗試失敗恰發一則**(execute、upload、download皆同；不分傳輸層失敗如連不上、逾時、HTTP 413或5xx，與伺服器回之業務錯誤如permission denied、應用端拒絕、合併失敗)，故一次呼叫最多發1+重試次數則；入口即拒絕者(輸入不支援、無法序列化、未給fdDownload、upload之輸入讀取失敗即雜湊計算失敗)一則，不重試。**結局之判定**：伺服器回傳值(含應用端之拒絕值)與getToken之拒絕值一律原樣交出，不以形狀判定(形似取消之{reason:'cancelled'}、形似413之{response:{status:413}}皆照常重試並逐次發事件)；惡意值(如已撤銷之Proxy)亦原樣交給error監聽器與呼叫端，其讀取由監聽器與呼叫端自行負責。下載須取得本套件之下載回應(帶Content-Disposition)才算成功，否則(如網址誤指他站而回2xx之網頁)以'invalid download response from server'拒絕並照常重試。請求之成敗依本套件明給之validateStatus(2xx)判定，不受宿主之axios.defaults影響；惟Node.js下使用axios之預設實例，宿主掛於其上之攔截器亦作用於本套件之請求(已知限制，瀏覽器之dist自帶axios而不受影響)。upload之合併輪詢依設計持續至應用端接受為止，長時間斷線時每一輪查詢皆各自重試並各發事件，事件數因此無上界(與「重試導致等待久」同為刻意)，不需要者可不註冊error監聽器。**中止(opt.signal)**：execute(func,input,cbProgress,opt)、upload(filename,input,cbProgress,opt)、download(fileId,cbProgress,opt)之opt.signal可給AbortSignal以中止**該次呼叫**(及其全部內部請求，如upload之各切片與合併輪詢)，同一物件之其他呼叫不受影響；未給(或為undefined、null)時行為與未支援中止前完全相同。有給而非AbortSignal者入口即以'invalid opt.signal: must be an AbortSignal'拒絕並發一則error事件；呼叫時已中止者以signal.reason拒絕、0則事件、不呼叫getToken、不送出(先於其他入口檢核)。自abort()被呼叫(含其同步期間)起，該呼叫不再發出任何error事件、不再呼叫getToken與cbProgress、不再印重試訊息、不再重試，尚未settle之promise一律以**signal.reason原樣**拒絕(不經訊息轉換；AbortController之abort()未給reason者為name為AbortError之DOMException，AbortSignal.timeout()為TimeoutError，執行環境不提供reason者補name為AbortError之錯誤)；中止前已發出之事件不收回，已settle之呼叫不受影響。**判別中止請以signal.aborted**(或err===signal.reason)，不要以拒絕值之型別判斷(自訂之字串reason與伺服器回傳之業務錯誤字串同型)。中止只保證本端不再等待、不再輸出：伺服端已開始之處理照常完成並丟棄回應(例如execute之應用端事件已執行、upload之合併照常完成且應用端可能已受理)，呼叫端應把以中止結束之呼叫視為**結果未知**(同逾時)；upload中止後再傳同一內容，自伺服器已存之切片續傳。瀏覽器以下載管理器下載(downloadByManager=true)時，交給瀏覽器之後即由瀏覽器執行與管理而**不可中止**(之前之取檔名與取token可中止)。可用AbortSignal.timeout(ms)為整個呼叫(含全部重試、退避與合併輪詢)設上限，與opt.timeout(每次嘗試之逾時)正交
+ * @returns {Object} 回傳事件物件，可使用函數execute、upload、download，可監聽事件error。**監聽器須為同步函數，不可為async函數、亦不可回傳promise**：事件派發依EventEmitter規範丟棄監聽器之回傳值，其rejection無人觀察，於nodejs即unhandledRejection而使行程崩潰。upload之input可為Blob、File、ArrayBuffer、ArrayBufferView(以位元組計)或字串(以UTF-8位元組計)，其餘以錯誤拒絕並發error事件。**error事件之契約：每一次請求嘗試失敗恰發一則**(execute、upload、download皆同；不分傳輸層失敗如連不上、逾時、HTTP 413或5xx，與伺服器回之業務錯誤如permission denied、應用端拒絕、合併失敗)，故一次呼叫最多發1+重試次數則；入口即拒絕者(輸入不支援、無法序列化、未給fdDownload、upload之輸入讀取失敗即雜湊計算失敗)一則，不重試；上傳途中檔案已讀不到者，該次嘗試一則，不重試(見opt.retryUpload)。**結局之判定**：伺服器回傳值(含應用端之拒絕值)與getToken之拒絕值一律原樣交出，不以形狀判定(形似取消之{reason:'cancelled'}、形似413之{response:{status:413}}皆照常重試並逐次發事件)；惡意值(如已撤銷之Proxy)亦原樣交給error監聽器與呼叫端，其讀取由監聽器與呼叫端自行負責。下載須取得本套件之下載回應(帶Content-Disposition)才算成功，否則(如網址誤指他站而回2xx之網頁)以'invalid download response from server'拒絕並照常重試。請求之成敗依本套件明給之validateStatus(2xx)判定，不受宿主之axios.defaults影響；惟Node.js下使用axios之預設實例，宿主掛於其上之攔截器亦作用於本套件之請求(已知限制，瀏覽器之dist自帶axios而不受影響)。upload之合併輪詢依設計持續至應用端接受為止，長時間斷線時每一輪查詢皆各自重試並各發事件，事件數因此無上界(與「重試導致等待久」同為刻意)，不需要者可不註冊error監聽器。**中止(opt.signal)**：execute(func,input,cbProgress,opt)、upload(filename,input,cbProgress,opt)、download(fileId,cbProgress,opt)之opt.signal可給AbortSignal以中止**該次呼叫**(及其全部內部請求，如upload之各切片與合併輪詢)，同一物件之其他呼叫不受影響；未給(或為undefined、null)時行為與未支援中止前完全相同。有給而非AbortSignal者入口即以'invalid opt.signal: must be an AbortSignal'拒絕並發一則error事件；呼叫時已中止者以signal.reason拒絕、0則事件、不呼叫getToken、不送出(先於其他入口檢核)。自abort()被呼叫(含其同步期間)起，該呼叫不再發出任何error事件、不再呼叫getToken與cbProgress、不再印重試訊息、不再重試，尚未settle之promise一律以**signal.reason原樣**拒絕(不經訊息轉換；AbortController之abort()未給reason者為name為AbortError之DOMException，AbortSignal.timeout()為TimeoutError，執行環境不提供reason者補name為AbortError之錯誤)；中止前已發出之事件不收回，已settle之呼叫不受影響。**判別中止請以signal.aborted**(或err===signal.reason)，不要以拒絕值之型別判斷(自訂之字串reason與伺服器回傳之業務錯誤字串同型)。中止只保證本端不再等待、不再輸出：伺服端已開始之處理照常完成並丟棄回應(例如execute之應用端事件已執行、upload之合併照常完成且應用端可能已受理)，呼叫端應把以中止結束之呼叫視為**結果未知**(同逾時)；upload中止後再傳同一內容，自伺服器已存之切片續傳。瀏覽器以下載管理器下載(downloadByManager=true)時，交給瀏覽器之後即由瀏覽器執行與管理而**不可中止**(之前之取檔名與取token可中止)。可用AbortSignal.timeout(ms)為整個呼叫(含全部重試、退避與合併輪詢)設上限，與opt.timeout(每次嘗試之逾時)正交
  * @example
  *
  * import path from 'path'
@@ -529,7 +529,7 @@ function WConverhpClient(opt) {
         return { ctx: genCallCtx(scope) }
     }
 
-    //noRetrySet, 「可證明不需重試」之錯誤之包裝之集合: 伺服器於error封包或標頭標示retryable為false(參數檢核類, 結果僅由請求內容或伺服器建構參數決定), 或本套件之請求收到HTTP 413(本體超過伺服器上限, 上限為伺服器建構參數, 重送同一本體必同一結果且每次重送整包)
+    //noRetrySet, 「可證明不需重試」之錯誤之包裝之集合: 伺服器於error封包或標頭標示retryable為false(參數檢核類, 結果僅由請求內容或伺服器建構參數決定), 或本套件之請求收到HTTP 413(本體超過伺服器上限, 上限為伺服器建構參數, 重送同一本體必同一結果且每次重送整包), 或切片送出失敗而該片已讀不到(輸入之檔案於上傳途中被刪除或改動, 其後每次讀取皆失敗)
     //一律於失敗之來源以 wrapNoRetry 包裝, 以 WeakSet 之成員(參照)識別(帳本 R29): 不讀失敗值之任何屬性 —— 失敗值可為伺服器轉交之應用端值或 getToken 之任意值(含已撤銷之 Proxy), 讀之即可拋;
     //原本以 Symbol 鍵 + isobj(Object.prototype.toString, 會觸發 Symbol.toStringTag getter)識別包裝, 並對**任意**失敗值讀 response.status === 413 —— 應用端或 getToken 以 { response: { status: 413 } } 拒絕即被判為不需重試(審計 run01 實測)。
     //對標: p-retry 之不重試只認其自己之類別 AbortError、axios-retry 之重試判定只讀 AxiosError 之欄位; 判「不需重試」只用自建物件之識別
@@ -556,7 +556,7 @@ function WConverhpClient(opt) {
         return token
     }
 
-    //wrapNoRetry, 可證明不需重試之錯誤之包裝(見 noRetrySet): 伺服器標示 retryable 為 false 者、本套件之請求收到 HTTP 413 者; 交由 callApi 中止重試並解包; 不發事件(事件由 attemptFailed 唯一擁有)
+    //wrapNoRetry, 可證明不需重試之錯誤之包裝(見 noRetrySet): 伺服器標示 retryable 為 false 者、本套件之請求收到 HTTP 413 者、切片已讀不到者; 交由 callApi 中止重試並解包; 不發事件(事件由 attemptFailed 唯一擁有)
     //why 原本之 serverError 兼做「發事件」: 它只涵蓋業務錯誤(封包 / 標頭 / 合併查詢), 傳輸失敗 0 則 —— 同一個「這次嘗試失敗了」兩種處置(第十一輪 N3)
     let wrapNoRetry = (msg, retryable) => {
         if (retryable === false) {
@@ -844,7 +844,23 @@ function WConverhpClient(opt) {
                 res = await axios(s)
             }
             catch (err) {
-                throw (axios.isAxiosError(err) && get(err, 'response.status') === 413) ? wrapNoRetry(err, false) : err
+                if (axios.isAxiosError(err) && get(err, 'response.status') === 413) {
+                    throw wrapNoRetry(err, false)
+                }
+
+                //切片送出失敗而未得任何回應者, 試讀該片以分辨「網路不通」與「檔案已讀不到」: 上傳途中檔案被刪除、清空、改動者, 瀏覽器只回報網路錯誤,
+                //而該檔案此後每次讀取皆失敗, 重試至次數用盡只是拖延。讀得到者即為網路之失敗, 原錯誤照舊進重試; 讀不到者以讀取之錯誤拒絕並不重試(比照雜湊計算失敗)
+                //取捨: 檔案只是短暫被鎖住者亦不重試(帳本 R29)
+                if (type === 'slice' && dd instanceof Blob && axios.isAxiosError(err) && !get(err, 'response') && !ctx.scope.isAborted()) {
+                    try {
+                        await ctx.scope.race(() => dd.arrayBuffer())
+                    }
+                    catch (errRead) {
+                        throw wrapNoRetry(errRead, false) //試讀中被中止者此處為中止之 reason, 由 callApi 依中止處置(0 則事件, 帳本 R27)
+                    }
+                }
+
+                throw err
             }
 
             //check, download時直接轉由downloadStream處理res, catch時直接向外傳遞
@@ -1017,8 +1033,10 @@ function WConverhpClient(opt) {
     //calcHash
     let calcHash = async(inp) => {
 
-        //bb, 一律包成 Blob 供 getFileXxHash 使用: 原本瀏覽器端直接交出 inp, 非 Blob 之位元組視圖即被 getFileXxHash 拒絕; Blob 包 Blob 不複製內容
-        let bb = new Blob([inp])
+        //bb, 位元組視圖不為 getFileXxHash 所收, 須包成 Blob; 輸入已是 Blob(含 File)者直接交出, 不可再包一層
+        //why: 瀏覽器內選入之檔案於選檔後被刪除或清空, 而頁面尚未讀過其 size 與 lastModified 者, new Blob([file]) 之大小為 0 而讀取成功, 得空內容之雜湊, 整個上傳以 0 byte 完成並回報成功;
+        //直接交出者, getFileXxHash(wsemi 1.9.125 起)於大小為 0 時仍實際讀一次, 讀不到即拒絕
+        let bb = inp instanceof Blob ? inp : new Blob([inp])
 
         //hash
         let hash = await getFileXxHash(bb)
@@ -1481,11 +1499,11 @@ function WConverhpClient(opt) {
      * @memberof WConverhpClient
      * @instance
      * @param {String} filename 輸入檔名字串(伺服器端以filename原值與其淨化值filenameSafe交給應用端)
-     * @param {Blob|File|ArrayBuffer|ArrayBufferView|String} input 輸入資料,ArrayBufferView以位元組計、字串以UTF-8位元組計,其餘以錯誤拒絕並發一則error事件;上傳期間輸入無法讀取者(如File選取後被修改或刪除而雜湊計算失敗)以訊息字串拒絕並發一則error事件、不重試
+     * @param {Blob|File|ArrayBuffer|ArrayBufferView|String} input 輸入資料,ArrayBufferView以位元組計、字串以UTF-8位元組計,其餘以錯誤拒絕並發一則error事件;選檔後或上傳期間檔案被刪除、清空或改動而無法讀取者(雜湊計算失敗,或切片送出失敗而該片已讀不到)以訊息字串拒絕並發一則error事件、不重試;全部切片送完後檔案才被刪除者不影響結果
      * @param {Function} [cbProgress] 輸入進度回呼函數,傳入{prog,p,m}。同步拋錯只發一則error事件而不影響上傳結果;中止後不再被呼叫。非函數、async generator函數與讀取即拋錯之值視為未給(不呼叫、不另發事件)
      * @param {Object} [opt={}] 輸入設定物件,預設{}
      * @param {AbortSignal} [opt.signal] 輸入中止訊號,中止即以signal.reason拒絕本次上傳(含雜湊計算之等待、各切片、合併輪詢),其後不再重試、不再發error事件、不再呼叫getToken與cbProgress;伺服器已存之切片保留供續傳,已受理之合併照常完成,結果未知。可用AbortSignal.timeout(ms)為整個上傳(含依設計持續至應用端接受為止之合併輪詢)設上限。詳見建構函數之@returns
-     * @returns {Promise} 回傳Promise,resolve為伺服器upload事件之結果,reject為錯誤訊息、伺服器之錯誤值或中止時之signal.reason
+     * @returns {Promise} 回傳Promise,resolve為伺服器upload事件之結果,reject為錯誤訊息(檔案讀不到者為執行環境之讀取錯誤訊息)、伺服器之錯誤值或中止時之signal.reason
      */
     //upload, 公開方法: 入口(openCall)→ 入口競速(ctx.run)→ 本體(uploadCore)
     let upload = async(filename, input, cbProgress, opt = {}) => {

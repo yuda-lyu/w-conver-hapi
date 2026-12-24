@@ -1,6 +1,5 @@
 import assert from 'assert'
 import fs from 'fs'
-import _ from 'lodash-es'
 import w from 'wsemi'
 import WConverhpServer from '../src/WConverhpServer.mjs'
 import WConverhpClient from '../src/WConverhpClient.mjs'

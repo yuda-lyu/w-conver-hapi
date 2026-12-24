@@ -6,6 +6,15 @@
 
 最近更新:2026-12-03(hp844 輪:排程第 844 項,相依升 `wsemi ^1.9.96`〔`isfun` 改以 `typeof` 判定、`isblob`/`isfile` 改內建存取器〕;回呼型選項 `verifyConn`/`getToken`/`cbProgress`/`onTrace` 改經 `src/isCallbackFun.mjs`,下載串流清理改經 `hasPipe` 與可讀之 `destroy`,帳本 R36;`checkSlicesHash.wk.umd.js` 與 `dist/` 依 `toolg/` 重建〔`docs/` 未重建〕;套件版本 2.1.67〔`package.json` 之 version 本輪未改;未發布、未提交〕)。前次更新:2026-11-30(cv737b 輪:相依升 `wsemi ^1.9.88`,client 改回靜態匯入 `isPathInside` 並交 `opt.path`,帳本 R35;`checkTotalHash.wk.umd.js`、`mergeSlices.wk.umd.js` 依 `toolg/gDistRollupWorkerFuncs.mjs` 重建〔內嵌 wsemi 1.9.88 之檔案判定;`checkSlicesHash.wk.umd.js` 逐位元組不變〕;套件版本 2.1.58〔本輪未改;未發布、未提交〕;`dist/`、`docs/` 未重建)。前次更新:2026-11-30(cv737 輪:排程第 737 項,client 下載落檔之路徑內判定改用 wsemi `isPathInside` 並刪除本地之 `src/isPathInside.mjs`,帳本 R35;對外行為不變;相依 `wsemi ^1.9.87`、套件版本 2.1.58〔`package.json`,本輪未改;未發布、未提交〕;`dist/`、`docs/`、worker 產物未重建)。前次更新:2026-11-26(m667b2 輪:排程第 667 項下游遷移,wsemi 1.9.80 起列舉函數第 2 參數為設定物件、未給層數即窮舉,`checkTotalHash` 之 `fsGetFilesInFolder` 明寫 `{ levelLimit: 1 }`,帳本 R34;`checkTotalHash.wk.umd.js` 依 `toolg/gDistRollupWorkerFuncs.mjs` 重建,另兩個 worker 產物逐位元組不變;相依 `wsemi ^1.9.80`;套件版本 2.1.50〔`package.json`,本輪未改〕;`dist/`、`docs/` 未重建)。前次更新:2026-11-24(tcv1 輪:排程第 605 項 w-conver-hapi 部分,診斷輸出〔console〕改依跨套件規格〈診斷輸出與遮罩〉不印資料值,帳本 R33;取代 R16)。套件版本 2.1.42(`package.json`,本輪未改;未發布、未提交)。相依 **wsemi `^1.9.72`**(不變)、w-package-tools `^1.1.29`、devDependencies `w-playwright ^1.0.3`(不變)。**產品碼有改動**(`src/` 新增 `diagOpt.mjs`,改 `WConverhpClient`/`WConverhpServer`/`managerMergeSlices`/`checkTotalHash` 四檔;`checkTotalHash.wk.umd.js` 依 `script.txt` 之 `toolg/gDistRollupWorkerFuncs.mjs` 重建,另兩個 worker 產物逐位元組不變);`dist/`、`docs/` 未重建(發布時自動產製);前端 UMD 打包後 +177 位元組(170663 → 170840;`getDiag` 本已隨 wsemi 之 `evEmit` 入包)。
 
+## 最近一次驗證(2026-12-23,ch1528 輪:驗證通過前不讀本體、`upload` 事件帶 `token`)
+
+- **全套**(`quiet-run --lock -- npm test`,含 5 個 e2e 檔,凍結碼):**1075 passing／0 failing／0 pending**;其後 `token` 改為不可列舉並補一案,再跑全套(2026-12-23 18:21)**1076 passing／0 failing／0 pending**。eslint:改動之 14 個 `.mjs` 0 問題;`jsdoc -c .jsdoc`(輸出導向 `./tmp`)0 ERROR。
+- **修前紅**(改前 `src/` 跑本輪測試檔 7 檔):68 passing／50 failing。
+- **變異**(`src/WConverhpServer.mjs` 改動行全數,267 項):首輪 240 被殺、27 存活、0 逾時;補案後 3 項轉被殺,其餘 24 項為等價(`ok: false` 只以 `!x.ok` 判讀、欄位預設值之無差別、空監聽器、`utf8` 為預設編碼)。
+- **互通**:現行、`dist` 2.1.85、改前 `src` 三種版本之前後端組合,上傳(含續傳、秒傳)與兩種下載皆成功。
+- **已知行為**:未通過驗證而本體較大時,前端可能先收到連線重設而非 `permission denied`(`/ulctr` 自本輪起與 `/main` 相同;前端照常重試)。
+- **未驗**:`dist/`、`docs/` 未重建(發布時產製);Linux、macOS 未實跑。
+
 ## 最近一次驗證(2026-12-22,ch1000 輪:上傳暫存片與下載之原子落檔、`pathUploadTemp` 無效值、改用 wsemi 既有函數)
 
 - **全套**(`quiet-run --lock -- npm test`,含 5 個 e2e 檔,凍結碼):**1008 passing／0 failing／0 pending**。易偶發之 6 個測試檔另連跑 20 次皆綠(每次 69 案)。eslint:改動之 18 個 `.mjs` 0 問題;`jsdoc -c .jsdoc`(輸出導向 `./tmp`)0 ERROR。

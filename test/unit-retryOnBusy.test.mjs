@@ -8,6 +8,7 @@ import retryOnBusy from '../src/retryOnBusy.mjs'
  * 契約:
  *   - 只有占用類錯誤碼(EPERM、EBUSY、EACCES)才重試, 其餘原因一次即交出, 且原因原樣(同一物件)
  *   - 共 7 次嘗試, 各次間隔 50、100、200、400、800、1600ms(合計 3150ms), 用盡即以最後一次之原因拒絕
+ *   - background(無人等待其結果, 如刪除暫存檔): 7 次用盡後續試 3 次, 間隔 3200、6400、12800ms, 後三次之計時器不使行程延後結束
  *   - 首次嘗試於呼叫當下同步執行: client 之中止須於 abort() 之同步期間刪除暫存檔, 依賴此性質
  *   - canRetry 供呼叫端排除「同碼而非占用」者(Windows 上改名之目標為資料夾時亦回 EPERM)
  *   - wait 供呼叫端以可中止之延遲代之, 其拒絕即停止重試並以該原因拒絕
@@ -17,6 +18,7 @@ describe('unit-retryOnBusy', function() {
     this.timeout(30000)
 
     let waits = [50, 100, 200, 400, 800, 1600]
+    let waitsBackground = [3200, 6400, 12800]
 
     //mkErr, 帶錯誤碼之錯誤
     let mkErr = (code) => Object.assign(new Error(`${code}: operation not permitted`), { code })
@@ -162,6 +164,57 @@ describe('unit-retryOnBusy', function() {
         assert.strict.deepEqual(r.bReject, true)
         assert.strict.deepEqual(r.reason === reason, true)
         assert.strict.deepEqual(n, 1)
+    })
+
+    it('background: 占用始終未解除者共 10 次嘗試, 間隔於 50~1600 之後續 3200、6400、12800(合計 25550ms), 以最後一次之原因拒絕; false 與未給者仍為 7 次', async function() {
+        for (let [opt, exp] of [[{ background: true }, [...waits, ...waitsBackground]], [{ background: false }, waits], [{}, waits]]) {
+            let errs = []
+            let { ms, wait } = mkWait()
+            let r = await rejectOf(retryOnBusy(() => {
+                let e = mkErr('EBUSY')
+                errs.push(e)
+                throw e
+            }, { ...opt, wait }))
+            assert.strict.deepEqual([r.bReject, errs.length], [true, exp.length + 1], JSON.stringify(opt))
+            assert.strict.deepEqual(r.reason === errs[errs.length - 1], true, JSON.stringify(opt))
+            assert.strict.deepEqual(ms, exp, JSON.stringify(opt))
+        }
+        assert.strict.deepEqual([...waits, ...waitsBackground].reduce((a, b) => a + b, 0), 25550)
+    })
+
+    it('background 而未給 wait: 前六次等待之計時器照常, 其後者不使行程延後結束; 占用於第 8 次解除即成功; 計時器為數字者(瀏覽器)同樣可用', async function() {
+        for (let bNum of [false, true]) {
+            let recs = []
+            let n = 0
+            let _setTimeout = globalThis.setTimeout
+            globalThis.setTimeout = (f, t, ...args) => {
+                let rec = { t, unref: 0 }
+                recs.push(rec)
+                _setTimeout(f, 0, ...args)
+                let unref = () => {
+                    rec.unref += 1
+                }
+                return bNum ? recs.length : { unref }
+            }
+            let r = null
+            try {
+                r = await rejectOf(retryOnBusy(() => {
+                    n += 1
+                    if (n <= 8) {
+                        throw mkErr('EPERM')
+                    }
+                    return 'ok'
+                }, { background: true }))
+            }
+            finally {
+                globalThis.setTimeout = _setTimeout
+            }
+            assert.strict.deepEqual(r, { bReject: false, value: 'ok' })
+            assert.strict.deepEqual(n, 9)
+            let rs = recs.filter((v) => v.t !== 0) //改以自有計時器等待者, 其後之重試間隔為 0
+            assert.strict.deepEqual(rs.map((v) => v.t), [...waits, 3200, 6400])
+            assert.strict.deepEqual(rs.map((v) => v.unref), [0, 0, 0, 0, 0, 0, ...(bNum ? [0, 0] : [1, 1])])
+        }
     })
 
     it('未給 wait: 以計時器依同一序列等待(不阻塞事件迴圈), 等待期間其他工作照常執行', async function() {

@@ -8,10 +8,10 @@ import ispint from 'wsemi/src/ispint.mjs'
  *
  * wsemi 之 isp0int/ispint 預設以 cint 轉換後判定, 對 Infinity 回 true(cint(Infinity) 得 1.797e308),
  * 對「有限但超出安全整數範圍」者(如 Number.MAX_SAFE_INTEGER+1、1e21)亦回 true; 而這些值會使各 sink 失敗:
- *   Number.MAX_SAFE_INTEGER+1 交給 hapi 之 payload.maxBytes 會以「must be a safe number」於伺服器建構時同步拋錯;
+ *   Infinity 或 Number.MAX_SAFE_INTEGER+1 作為本體大小上限(sizeMsg、sizeSlice)時, 比較恆不成立或不可靠, 等同不限制;
  *   1e21 交給 Content-Length 時其字串形式為 '1e+21', 不合 HTTP 之 1*DIGIT 語法, 連線懸置且無回應標頭.
- * 故本套件之各數值選項一律帶 { useLimitSafe: true }; 預設模式須維持寬鬆, 以免影響套件內其他刻意寬鬆之呼叫點
- * (請求參數 chunkIndex/chunkTotal 之 Infinity 已裁定不修: 其後果僅為名稱異常之切片檔, 無路徑逸出亦無巨量配置)
+ * 故本套件之各數值選項一律限安全整數: 前端以 { useLimitSafe: true } 檢核, 伺服端經 wsemi 之 getOptReader(rd.int, 預設即限安全整數);
+ * 預設模式須維持寬鬆, 以免影響套件內其他刻意寬鬆之呼叫點. 請求所帶之 chunkIndex/chunkTotal 另依標頭契約只收十進位整數字面(server 之 parseCount), 由 api-sliceNumbers 涵蓋
  *
  * 各 sink 另有值域上限(計時器 2^31-1、TCP port 65535), 由呼叫端另行限制, 不在述詞範圍, 由 api-optionsRange 涵蓋
  */
@@ -73,7 +73,7 @@ describe('unit-intSafe', function() {
         }
     })
 
-    it('預設模式須維持寬鬆, 不得因本套件之需求而改變(套件內請求參數仍依賴之)', function() {
+    it('預設模式須維持寬鬆, 不得因本套件之需求而改變(套件內刻意寬鬆之呼叫點仍依賴之)', function() {
         for (let v of [Infinity, Number.MAX_SAFE_INTEGER + 1, 1e21]) {
             assert.strict.deepEqual(isp0int(v), true, `isp0int(${v}) 預設須為 true`)
             assert.strict.deepEqual(ispint(v), true, `ispint(${v}) 預設須為 true`)

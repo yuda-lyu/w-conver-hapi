@@ -17,13 +17,13 @@
 | [R1](#r1-應用端可控值之屬性讀取一律在-try-內) | 應用端可控值之屬性讀取一律在 try 內 | grep | 7 類 | 0 |
 | [R2](#r2-寫入回應標頭之值一律經值域檢核) | 寫入回應標頭之值一律經值域檢核 | grep | 14 | 0 |
 | [R3](#r3-codec-呼叫一律以嚴格模式取狀態) | codec 呼叫一律以嚴格模式取狀態 | grep | **7**(server/client/managerMergeSlices 6 + `encodeStrict` 內 1;序列化三站點 2026-11-19 收斂為 `encodeStrict`,見 R32) | 0(原 1 待 wsemi,2026-10-29 升 wsemi 1.9.29 後已解) |
-| [R4](#r4-數值選項一律經述詞--sink-上限) | 數值選項一律經述詞 + sink 上限 | grep | **21** | 0 |
+| [R4](#r4-數值選項一律經述詞--sink-上限) | 數值選項一律經述詞 + sink 上限 | grep | 述詞 14 + `rd.int` 6 + `iseint` 2 + `parseCount` 3 | 0 |
 | [R4b](#r4b-檢核與正規化須成對isp0intispint--cint) | 檢核與正規化須成對(`isp0int`/`ispint` → `cint`) | grep | 10 | 0 |
 | [R4c](#r4c-重試次數與退避延遲須各自有上限) | 重試次數與退避延遲須各自有上限 | 常數 + 單元測試 | 2 | 0 |
-| [R5](#r5-同一次失敗恰發一則-error-事件) | 同一次失敗恰發一則 error 事件 | 擁有者鎖 + 行為表 | **擁有者 8;總量 server 26 / client 11**(run02 +1:雜湊計算失敗之入口事件) | 0 |
-| [R6](#r6-應用端形狀錯誤一律回套件錯誤封包) | 應用端形狀錯誤一律回套件錯誤封包 | **行為(測試)** | 13 情境(含 `/dwgf` 狀態碼之例外、本體無法解析 × 四路由;run02 +2:拒絕值之惡意值、下載成功之肯定式判定) | 0 |
+| [R5](#r5-同一次失敗恰發一則-error-事件) | 同一次失敗恰發一則 error 事件 | 擁有者鎖 + 行為表 | **擁有者 8;總量 server 27 / client 11**(2026-10-13 +1:雜湊計算失敗之入口事件) | 0 |
+| [R6](#r6-應用端形狀錯誤一律回套件錯誤封包) | 應用端形狀錯誤一律回套件錯誤封包 | **行為(測試)** | 13 情境(含 `/dwgf` 狀態碼之例外、本體無法解析 × 四路由;2026-10-13 +2:拒絕值之惡意值、下載成功之肯定式判定) | 0 |
 | [R7](#r7-宣告長度須等於實送位元組) | 宣告長度須等於實送位元組 | **行為(測試)** | 2 | 0 |
-| [R8](#r8-以軸列舉之測試-其成員清單須取自-fixture) | 以軸列舉之測試,成員清單須取自 fixture | grep + 覆蓋測試 | 6 檔 + 形狀軸(run02) | 0 |
+| [R8](#r8-以軸列舉之測試-其成員清單須取自-fixture) | 以軸列舉之測試,成員清單須取自 fixture | grep + 覆蓋測試 | 6 檔 + 形狀軸(2026-10-13) | 0 |
 | [R9](#r9-選用之回呼參數一律於呼叫前補預設) | 選用之回呼參數一律於呼叫前補預設 | grep | 3 | 0 |
 | [R10](#r10-取因表達式一律經-geterrormessage且保護函數內非做不可之事排最前) | 取因表達式一律經 `getErrorMessage` | grep | **28** | 0 |
 | [R11](#r11-事件一律於呼叫端堆疊上派發監聽器須為同步) | 事件一律於呼叫端堆疊上派發;監聽器須為同步 | grep + 探針 | 4 + 6 | 0 |
@@ -39,21 +39,21 @@
 | [R23](#r23-匯出面須最小化未被模組外使用者不得匯出且每個匯出成員須說明其用途) | **匯出面須最小化**;未被模組外使用者不得匯出,且各成員須說明用途 | grep | 5 模組 19 成員 | 0 |
 | [R21](#r21-各-mjs-一律以單一-export-default-匯出要給多個成員就合併為一個物件) | 各 `.mjs` 一律以單一 `export default` 匯出(前提:先過 R23) | grep | 23 | 0 |
 | [R22](#r22-檔名須反映其全部匯出成員匯出多個成員者取集合概念不得取其中任一成員名) | 檔名須反映其全部匯出成員(前提:先過 R23 與 R21) | grep | 23 | 0 |
-| [R24](#r24-測試用-port-一律自集中配發表取得不得手寫不得隨機不得衍生) | **測試用 port 一律自集中配發表取得**;不得手寫、隨機或衍生;**不再有固定的監聽埠(作業系統配發)** | `unit-ports` | **67 檔 106 port**(2026-12-22 重測;皆作業系統配發) | 0 |
-| [R25](#r25-test-根目錄只放測試檔非測試之共用-mjs-一律置於-testtools) | `test/` 根目錄只放測試檔;非測試之共用 mjs 置於 `test/tools/` | `ls` + `unit-ports` | **86 + 10**(2026-12-22 重測:`test/*.test.mjs` 86、`test/tools/*.mjs` 10) | 0 |
+| [R24](#r24-測試用-port-一律自集中配發表取得不得手寫不得隨機不得衍生) | **測試用 port 一律自集中配發表取得**;不得手寫、隨機或衍生;**不再有固定的監聽埠(作業系統配發)** | `unit-ports` | **79 檔 137 port**(2026-12-24 重測;皆作業系統配發) | 0 |
+| [R25](#r25-test-根目錄只放測試檔非測試之共用-mjs-一律置於-testtools) | `test/` 根目錄只放測試檔;非測試之共用 mjs 置於 `test/tools/` | `ls` + `unit-ports` | **98 + 12**(2026-12-24 重測:`test/*.test.mjs` 98、`test/tools/*.mjs` 12) | 0 |
 | [R26](#r26-曝露與存取控制選項有給而無效時須收緊並告知未給者依預設) | **曝露與存取控制選項有給而無效時須收緊並告知**;未給者依預設 | grep + 行為表 | 5 選項 7 告知點 | 0 |
 | [R27](#r27-一次公開呼叫對外之全部輸出經其-ctx-之出口公開-promise-與中止競速) | **一次公開呼叫對外之全部輸出經其 ctx 之出口;公開 promise 與中止競速**(前端中止) | 位置鎖 + 行為表 | 出口 5 類 / 入口 3 方法 / error 站點 11 | 0 |
-| [R28](#r28-測試建構伺服器一律給-pathuploadtemp落-test_tmp案名測完即刪不得取預設值而於-repo-根建立-uploadtemp) | **測試建構伺服器一律給 pathUploadTemp**(落 test/_tmp/<案名>/,測完即刪) | 位置鎖(unit-ruleSites) | 93 站點(2026-12-22 重測,盤點指令之命中數、不計 `e2e-setup.mjs`) | 0 |
+| [R28](#r28-測試建構伺服器一律給-pathuploadtemp落-test_tmp案名測完即刪不得取預設值而於-repo-根建立-uploadtemp) | **測試建構伺服器一律給 pathUploadTemp**(落 test/_tmp/<案名>/,測完即刪) | 位置鎖(unit-ruleSites) | 124 站點(2026-12-24 重測,盤點指令之命中數、不計 `e2e-setup.mjs`) | 0 |
 | [R29](#r29-一次嘗試之結局不得以外來值之形狀判定不需重試以自建包裝之參照識別成功須以肯定式證明) | **一次嘗試之結局不得以外來值之形狀判定**;不需重試以自建包裝之參照識別;成功須以肯定式證明 | 位置鎖 + 行為表 | 判定站點 6 | 0 |
 | [R30](#r30-計時器相關測試以被測物之事件或可觀察條件為同步點不以等待毫秒伺服器就緒等-ready自有計時器以-optontrace) | **計時器相關測試以被測物之事件或可觀察條件為同步點,不以等待毫秒**;伺服器就緒等 `ready`、自有計時器以 `opt.onTrace`、效能時限改邏輯順序 | grep + 行為表(`api-serverReady`、`api-clientTrace`)+ 負載試驗 | 鉤子 45 檔 + 輔助 3 + 直接 C 20 案 + (d) 6 案 | 0 |
 | [R31](#r31-chromium-系瀏覽器之啟動一律經-w-playwright本套件不直接依賴-playwrightplaywright-core) | **Chromium 系瀏覽器之啟動一律經 w-playwright**;本套件不直接依賴 `playwright`／`playwright-core`(測試專用,devDependencies) | `rg`(R-PW-ONLY)+ `unit-pwWiring` | 啟動點 1 處(e2e 共用層)/ 4 個 e2e 檔皆經它 | 0 |
 | [R32](#r32-不可讀之值須由探針明確判定不得倚賴-wsemi-判斷函數是否拋錯) | **不可讀之值須由探針明確判定**;不得倚賴 wsemi 判斷函數是否拋錯(wsemi 1.9.69 起判斷函數回布林、只收原始值) | `unit-probeReadable` + 行為表(`api-hostileValueProbe`)+ grep | 探針呼叫 4 處(`encodeStrict` 1〔序列化三站點共用〕+ 下載欄位 1 + 串流辨識 2)、受保護站點 5(A1–A5)/ 判斷函數呼叫 98 行逐一歸類 | 0 |
-| [R33](#r33-診斷輸出console經單一出口-diag預設只輸出固定詞彙與安全摘要不輸出資料值) | **診斷輸出(console)經單一出口 `diag`(wsemi 之 `getDiag`);預設只輸出固定詞彙與安全摘要,不輸出資料值**(前端回應物件、後端錯誤原文、請求值、路徑);`opt.logDetail`／`opt.funLog` 還原細節或轉接 | 位置鎖(`unit-ruleSites` R33)+ 行為表(`api-consoleNoValues`、`e2e-consoleNoValues`) | 診斷站點 client 4 / server 13 / managerMergeSlices 6 / worker 4 | 0 |
+| [R33](#r33-診斷輸出console經單一出口-diag預設只輸出固定詞彙與安全摘要不輸出資料值) | **診斷輸出(console)經單一出口 `diag`(wsemi 之 `getDiag`);預設只輸出固定詞彙與安全摘要,不輸出資料值**(前端回應物件、後端錯誤原文、請求值、路徑);`opt.logDetail`／`opt.funLog` 還原細節或轉接 | 位置鎖(`unit-ruleSites` R33)+ 行為表(`api-consoleNoValues`、`e2e-consoleNoValues`) | 診斷站點 client 4 / server 15 / managerMergeSlices 6 / worker 4 | 0 |
 | [R34](#r34-wsemi-列舉函數須以設定物件明寫層數意圖) | **wsemi 列舉函數須以設定物件明寫層數意圖**(`fsGetFilesInFolder` 等第 2 參數自 wsemi 1.9.80 起為 `opt`,未給層數即窮舉);worker 產物須重建 | grep + 差分行為(`unit-checkTotalHashLevel`) | 1(`.mjs`)+ 1 產物(`.wk.umd.js`) | 0 |
 | [R35](#r35-路徑是否位於資料夾內一律以-wsemi-之-ispathinside-判定不自寫呼叫端交-optpath2026-11-30) | **路徑是否位於資料夾內一律以 wsemi `isPathInside` 判定**,不自寫;呼叫端交 `opt.path` | grep + 行為表(`api-pathTraversal`)+ `unit-ruleSites` R35 | 1(client 落點判定) | 0 |
 | [R36](#r36-使用端交來之函數型值回呼型選項經-iscallbackfun下載串流之清理經-haspipe-與可讀之-destroy2026-12-03) | **使用端交來之函數型值**:回呼型選項經 `isCallbackFun`(可讀、非 async generator),下載串流之清理經 `hasPipe` 與可讀之 destroy(wsemi 1.9.96 起 `isfun` 以 `typeof` 判定) | `unit-isCallbackFun` + 行為表(`api-callbackOptions`)+ `unit-ruleSites` R36 | 回呼站點 4 + 串流站點 2 | 0 |
 | [R37](#r37-收取中之內容只寫入本次專用之暫存名收妥後才改名為正式名改名與刪除遇占用之重試由-retryonbusy-單一擁有2026-12-22) | **收取中之內容只寫入本次專用之暫存名,收妥後才改名為正式名**(切片、nodejs 下載);改名與刪除遇占用之重試由 `retryOnBusy` 單一擁有 | grep + 行為表(`api-sliceParallel`、`api-downloadAtomic`、`unit-mergeBusy`)+ `unit-ruleSites` R37 | 6(三檔各改名 1、刪除 1) | 0 |
-| [R38](#r38-驗證通過前不得讀入解壓解析請求本體不得發事件2026-12-23) | **驗證通過前不得讀入、解壓、解析請求本體,不得發事件**(六路由與 `serverHapi` 外掛模式);控制類三路由由套件於驗證後自行收取與解析 | grep + 行為表(`api-verifyBeforeBody`、`api-controlBody`)+ `unit-ruleSites` R38 | 7 | 0 |
+| [R38](#r38-驗證通過前不得讀入解壓解析請求本體不得發事件2026-12-23) | **驗證通過前不得讀入、解壓、解析請求本體,不得發事件**(六路由、`serverHapi` 外掛模式、自建伺服器之未命中請求);控制類三路由由套件於驗證後自行收取與解析 | grep + 行為表(`api-verifyBeforeBody`、`api-controlBody`、`api-overLimit`、`api-missRoute`)+ `unit-ruleSites` R38 | 8 | 0 |
 
 > **第十二輪之總結(2026-10-13)**:起因為 w-serv-hapi 之 agent 提出之外部建議四項(上傳管線不判接聽者即落檔、verifyConn 非函數即全放行、serverHapi 模式之 stop、corsOrigins 文件)。四項事實全屬實,但三項修法各撞既有設計(建構期失敗不拋出之通道、R12 之單一擁有者、merge-slices-get S3 之冪等、hapi 無移除路由 API)。方案經三份獨立複審(Claude Opus 5.5 ×2、Codex GPT-6.1-Sol ×1,各自於 HEAD 之 worktree 實跑)擴充為七個變更單元:**R12 延伸至上傳管線**(閘門 4 站點 + admit 期間中斷之補判 2 站點,後者為複審發現之既有缺陷:handler 永不終結、/slc 漏 fd)、合併佇列在途消費之跨實例隔離(複審發現)、**新立 R26**(verifyConn、corsOrigins、useInert、pathStaticFiles)、文件。外部建議之 #3 只補文件,改行為列下輪提案。逐條核對見當輪之 `tmp/r12-複審彙整.md`,定案方案見 `tmp/r12-全盤.md` §9。
 > 帳本自身之錯誤 2 件:R25 之執行指令 `--timeout 60000` 過期(package.json 為 180000)、`unit-ruleSites` 之「帳本須涵蓋全部規則」清單只列到 R18(R19–R25 缺頁不會紅);皆已更正。另 `tmp/measure_sites.mjs` 仍讀第十一輪併檔前之 `buildDownloadSource.mjs` 而無法執行,本輪以 `tmp/r12/sites.mjs`(同 `readCode` 剝註解規則、保留行號)產生逐站點清單。
@@ -199,29 +199,39 @@ grep -hn "obj2u8arr(\|u8arr2obj(" src/*.mjs | grep -v "import \|^[0-9]*:\s*//\|^
 
 ### R4 數值選項一律經述詞 + sink 上限
 
-**規則**:凡建構選項之整數,須以 `isp0int`/`ispint` 之 `{ useLimitSafe: true }` 檢核,並另檢核其 sink 之值域上限(TCP port 65535、node 計時器 2^31-1、hapi `maxBytes` 之 safe number);不符者取預設。請求參數與內部已驗值可列為刻意不套。
+**規則**:凡建構選項之整數,須以 `isp0int`/`ispint` 之 `{ useLimitSafe: true }` 檢核,**或經 wsemi `getOptReader` 之 `rd.int`**(恆限安全整數,值域以 `use`、`min` 給;伺服端自 2026-12-24 起),無效時不取預設者(`maxSizeUpload`、請求之 `fileSize`)直接以同一述詞 `iseint` 判定,並另檢核其 sink 之值域上限(TCP port 65535、node 計時器 2^31-1);不符者取預設。請求所帶之切片序號與總數經 `parseCount`(只收十進位整數字面之安全整數)。其他請求參數與內部已驗值可列為刻意不套。
 
 **盤點指令**
 ```bash
-grep -n "isp0int(\|ispint(" src/*.mjs | grep -v "import "
+grep -n "isp0int(\|ispint(" src/*.mjs | grep -v "import "      # 須為 14 行(安全模式 7: client 5〔optSafe〕、server 1〔isValidFileSize〕、checkTotalHash 1)
+grep -n "iseint(" src/*.mjs | grep -v "import "                  # 須恰 2 處: maxSizeUpload、/ulctr 之 fileSize
+grep -n "rd\.int('" src/WConverhpServer.mjs                      # 須恰 6 處: port、sizeSlice、sizeMsg、maxNodes、delayForSlice、checkTimeoutMs
+grep -n "parseCount(" src/WConverhpServer.mjs | grep -v "//以下"    # 須為 4 處: 定義 1、/ulctr 之 chunkTotal 1、/slc 之 chunkIndex 與 chunkTotal 2
 ```
-**站點數:21(安全模式 11 / 刻意寬鬆 10 / 未套 0)** —— 第十輪更正:本行原寫 19、目錄與測試為 20、下表只列 18 列(漏列 19、20 兩列);第十輪 +1(第 21 列)
+**站點數:述詞 14(安全模式 7 / 刻意寬鬆 7 / 未套 0)+ `rd.int` 6 + `iseint` 2 + `parseCount` 3** —— 2026-12-24 `maxSizeUpload` 與 `/ulctr` 之 `fileSize` 先後由 `isp0int` 改為 `iseint`(16 → 15 → 14、9 → 8 → 7;原述詞把十六、八、二進位字串轉為數值採用,與其餘整數選項不一致)。同日稍早由 21(11 / 10)改:伺服端四個整數選項移至 `rd.int`(−4、−4)、切片序號與總數移至 `parseCount`(−3 寬鬆)、`maxSizeUpload` 與其比較對象 `fileSize` 加入(+2、+2)。更早之更正:第十輪前本行原寫 19 而表列 18(漏列 19、20 兩列),第十輪 +1(第 21 列)
 
 | # | 站點 | 用途 | 狀態 |
 |---|---|---|---|
 | 1–5 | `WConverhpClient.mjs:147,153,159,165,171` | sizeSlice / timeout / retryMain / retryUpload / retryDownload | **已套**(timeout 另受 maxTimer 約束) |
-| 6–9 | `WConverhpServer.mjs:213,252,260,280` | port / sizeSlice / sizeMsg / delayForSlice | **已套**(port 另受 maxPort、delayForSlice 另受 maxTimer 約束) |
+| 6–9 | `WConverhpServer.mjs` 之 `rd.int('port'｜'sizeSlice'｜'sizeMsg'｜'delayForSlice')` | port / sizeSlice / sizeMsg / delayForSlice | **已套**(2026-12-24 起經 `rd.int`:port 用 `use: 'port'`,delayForSlice 用 `use: 'timer'` 而收 0,其餘 `min: 1`) |
+| 6a–6b | 同檔之 `rd.int('maxNodes'｜'checkTimeoutMs')` | `/main` 之元素數上限(R38)、等候 `verifyConn` 之時限(R12) | **已套**(2026-12-24 新增) |
 | 10 | `WConverhpClient.mjs:286` | `send` 內部 `retry` 之防呆 | 刻意不套:僅收到 1–5 已正規化之值 |
 | 11–12 | `WConverhpClient.mjs:506,522` | 進度計算之 `ispint(total)` | 刻意不套:`total` 為 Content-Length 字串(`'1058915'`),嚴格模式會擋掉字串而使進度失效 |
 | 13 | `WConverhpClient.mjs:856` | 伺服器回傳 sizeSlice 之比對 | 刻意不套:異常值只會觸發 mismatch reject |
-| 14–16 | `WConverhpServer.mjs:966,1177,1182` | 請求參數 chunkTotal / chunkIndex / chunkTotal | 刻意不套(五輪裁定):`cint` 後僅產生名稱異常之切片檔;packageId 過 `isSafeId` 故無路徑逸出;`mergeSlices.mjs:17-19` 逐片存在檢查兜底 |
+| 14–16 | `WConverhpServer.mjs` 之 `parseCount(chunkTotal)`(`/ulctr`)、`parseCount(chunkIndex)`、`parseCount(chunkTotal)`(`/slc`) | 請求參數 chunkTotal / chunkIndex / chunkTotal | **已套**(2026-12-24 改判;五輪原裁定刻意不套):只收十進位整數字面(`0`,或不以 0 起首之數字串)且為安全整數,切片總數至少 1,序號須小於總數;不符者 `invalid chunkIndex｜chunkTotal …`、不可重試、不落檔、0 則。原裁定之依據(路徑不會逸出、逐片存在檢查兜底)只說明「不致危害」,而寬鬆檢核實測收下 `1e3/2000`、`1e21/1`、`5/3`、`0x1/3` 並落檔為永遠不會被合併取用之切片。字面規則比建構選項嚴屬標頭契約(規格 K6、V21):自家前端送出者皆為數值轉成之十進位整數 |
 | 17 | `checkSlicesHash.mjs:43` | 請求之切片索引 | 刻意不套:非法者略過,不參與路徑組裝 |
 | 18 | `checkTotalHash.mjs:112` | 磁碟檔名回解析之索引 | 刻意不套:只解析已在暫存夾之檔名,不依其值配置陣列 |
-| 19 | `checkTotalHash.mjs` 之 `isp0int(fileSize, { useLimitSafe: true })` | 請求參數 fileSize | **已套**(第九輪;原表漏列) |
-| 20 | `validDownloadField.mjs` 之 `isValidFileSize` 內之 `isp0int(v, { useLimitSafe: true })`(第十一輪起併入同檔) | 應用端 fileSize | **已套**(原表漏列) |
+| 19 | `checkTotalHash.mjs` 之 `isp0int(fileSize, { useLimitSafe: true })` | 請求參數 fileSize | **已套**(第九輪;原表漏列)。2026-12-24 起為第二層:路由先以第 23 列判定並轉換,本處所收只為數值或 `null`,由其回 `invalid fileSize in payload` |
+| 20 | `WConverhpServer.mjs` 之 `isValidFileSize` 內之 `isp0int(v, { useLimitSafe: true })`(第十一輪起併入同檔) | 應用端 fileSize | **已套**(原表漏列) |
 | 21 | `checkSlicesHash.mjs` 之 `isp0int(s)` | 暫存夾內實存切片檔名之索引段(本套件自產) | 刻意不套:另以 `String(cint(s)) === s` 要求正規寫法(第十輪 F4) |
+| 22 | `WConverhpServer.mjs` 之 `iseint(maxSizeUpload, { min: 1 })` | 建構選項 maxSizeUpload(R26、R38) | **已套**(2026-12-24):與 `rd.int` 同一述詞(十進位之數字字串亦收,十六、八、二進位字串視為無效);不經 `rd.int`,因其無效時須收緊而非取預設(R26) |
+| 23 | 同檔 `/ulctr` 之 `iseint(fileSize, { min: 0 }) ? cint(fileSize) : null` | 請求參數 fileSize(與上限比較,並交給 worker) | **已套**(2026-12-24):與第 22 列同一述詞,下限 0(空檔);不合者不在此拒絕,以 `null` 交給 worker 回 `invalid fileSize in payload`(訊息、順序、不標示 retryable 皆不變)。自家前端恆送原生數字 |
 
-> 本條之述詞部分**目前無缺口**。列入帳本之目的是固化「刻意不套」的 10 個理由 —— 否則下一次「順手統一」會把 11–12 一起改掉而使 #27 之修正失效。
+> 本條之述詞部分**目前無缺口**。列入帳本之目的是固化「刻意不套」的 7 個理由(10–13、17、18、21) —— 否則下一次「順手統一」會把 11–12 一起改掉而使 #27 之修正失效。
+
+> **2026-12-24:伺服端執行參數類選項之讀取**(規格〈輸入參數之檢測機制〉K3、V11、V19、V20)。`port`、`apiName`、`tokenType`、`sizeSlice`、`sizeMsg`、`maxNodes`、`delayForSlice`、`checkTimeoutMs` 一律經 `getOptReader`:給了而無效者改用預設、0 則事件、建構子不拋出(業務鍵之存取器拋錯者亦視為無效);`opt.debug` 為 `true` 時逐鍵提示(不含傳入之值),未宣告之鍵(如誤拼者)另提示。先以 `get` 取出各鍵、最後才讀 `debug` 與 `funLog`,再組成一般物件交給讀取器,各鍵恰讀一次;不把 `opt` 直接交出之理由見 R26。前端建構選項為同型,尚未套(`state.md` 待辦)。
+> 收受範圍之差:`rd.int`(與 `iseint`)不收十六、八、二進位字串(`'0x10'` 等),原述詞收;其餘(`'1e3'`、`'5.0'`、前後空白、`'+5'`、`'05'`)兩者相同(已逐值比對,見〈破壞性變更紀錄〉)。
+> 機械化保護:`api-optionsNotice`(提示、不含值、誤拼之鍵、類別實例與繼承屬性、存取器只讀一次)、`api-optionsRange`、`api-optionsNumericString`、`api-sliceNumbers`(字面表)、`unit-ruleSites` 之 R4(站點數、`getOptReader(` 恰一處、不得另以 `get(opt, '<鍵>')` 讀取)。
 
 ### R4b 檢核與正規化須成對(`isp0int`/`ispint` → `cint`)
 
@@ -235,7 +245,7 @@ grep -n "isp0int(\|ispint(" src/WConverhpClient.mjs src/WConverhpServer.mjs | gr
 grep -n "= cint(" src/WConverhpClient.mjs src/WConverhpServer.mjs
 ```
 
-**站點數:10(已套 10 / 未套 0)** —— 第七輪補齊 9 個建構選項;第九輪加入請求參數 1 個並修正
+**站點數:12(已套 12 / 未套 0)** —— 第七輪補齊 9 個建構選項;第九輪加入請求參數 1 個並修正;2026-12-24 加入 `maxSizeUpload` 與其比較對象 `fileSize`(述詞為 `iseint`,同樣收數字字串;各以 `cint` 轉換後才比較)。server 之 `port`、`sizeSlice`、`sizeMsg`、`delayForSlice` 同日起經 `rd.int`,其回傳即為數值,故不再各有一行 `= cint(`
 
 > **第九輪之教訓**:第七輪把本條的站點清單寫成「**9 個建構選項**」,而規則本身寫的是「凡以此二述詞檢核而其值會流入 `===`/`!==` 比較者」—— **清單的範圍比規則窄**。
 > 於是 `checkTotalHash` 那個以 `isnum`(比 `isp0int` 更寬鬆,連負數與小數都收)檢核後直接 `===` 比對的請求參數,不在任何人的視野內。
@@ -287,17 +297,17 @@ grep -n "= cint(" src/WConverhpClient.mjs src/WConverhpServer.mjs
 
 **盤點指令**
 ```bash
-grep -cE "^\s*evEmit\('error'" src/WConverhpServer.mjs   # 總量(維護提示): 須為 21(第十一輪 28 → 19; 第十二輪 → 21: 上傳管線閘門、/main 之 admit 期間中斷補判; 2026-12-23 failPayload −1、readControl +1); 以 ^\s* 錨定排除被註解掉之派發
-grep -cE "^\s*(evEmit|ctx\.emit)\('error'" src/WConverhpClient.mjs   # 總量(維護提示): 須為 11(第十一輪 13 → 10; run02 起計入呼叫層級之 ctx.emit, 組成為 ctx.emit 9 + evEmit 1, 見下方 run02 註; 2026-10-14 結局判定修正 → 11: 雜湊計算失敗之入口事件 +1); 裸跑不加 ^\s* 會多計註解掉之派發 —— 第十輪納入時沿用 server 指令而未驗分辨力(B 卷 §①-1.5)
-grep -cE "^\s*evEmit\('error'" src/WConverhpClient.mjs   # 擁有者鎖(run02): 須為 1, 只在 openCall 之 invalid opt.signal; 其餘一律經呼叫層級之 ctx.emit(中止後不發, 帳本 R27)
+grep -cE "^\s*evEmit\('error'" src/WConverhpServer.mjs   # 總量(維護提示): 須為 22(第十一輪 28 → 19; 第十二輪 → 21: 上傳管線閘門、/main 之 admit 期間中斷補判; 2026-12-23 failPayload −1、readControl +1; 2026-12-24 /slc 接收時未預期之例外 +1); 以 ^\s* 錨定排除被註解掉之派發
+grep -cE "^\s*(evEmit|ctx\.emit)\('error'" src/WConverhpClient.mjs   # 總量(維護提示): 須為 11(第十一輪 13 → 10; 2026-10-13 起計入呼叫層級之 ctx.emit, 組成為 ctx.emit 9 + evEmit 1, 見下方 2026-10-13 註; 2026-10-14 結局判定修正 → 11: 雜湊計算失敗之入口事件 +1); 裸跑不加 ^\s* 會多計註解掉之派發 —— 第十輪納入時沿用 server 指令而未驗分辨力(B 卷 §①-1.5)
+grep -cE "^\s*evEmit\('error'" src/WConverhpClient.mjs   # 擁有者鎖(2026-10-13): 須為 1, 只在 openCall 之 invalid opt.signal; 其餘一律經呼叫層級之 ctx.emit(中止後不發, 帳本 R27)
 grep -c "checkConn(" src/WConverhpServer.mjs               # 擁有者鎖: 須為 2(定義 + admit 內唯一呼叫), 路由不得直接呼叫
 grep -c "evEmit('handler'" src/WConverhpServer.mjs         # 擁有者鎖: 須為 1(只由 admit 發, 權限未通過即不發)
 grep -c "attemptFailed(" src/WConverhpClient.mjs           # 擁有者鎖: 須為 2(callApi 之重試迴圈、checkMerging 之 state:error)
 grep -c "serverError" src/WConverhpClient.mjs              # 剝註解後須為 0(已由 wrapNoRetry + attemptFailed 取代; 否則同一事實兩個擁有者); 裸跑得 2, 皆為說明其由來之註解, 權威判定在 unit-ruleSites
 ```
-**站點數:總量 server 26**(即時派發 **21** + 建構期 `evEmitDelay('error'` **4** + 監聽器出錯之通報 `ev.emit('error'` 1,見 R11)**+ client 11**(2026-10-14 +1:`sendDataSlice` 之雜湊計算失敗);**擁有者鎖 8**(server:`admit`、`readOutput`、`replyPacket`、`readControl`(2026-12-23 起;原 `failPayload`,R38);client:`attemptFailed`、各入口拒絕、`ctx.wrapProgress`(run02 起;原 `cbProgressSafe`)、`invalid state`)。權威判定在 `test/unit-ruleSites.test.mjs`(剝註解後計數)。
+**站點數:總量 server 27**(即時派發 **22** + 建構期 `evEmitDelay('error'` **4** + 監聽器出錯之通報 `ev.emit('error'` 1,見 R11)**+ client 11**(2026-10-14 +1:`sendDataSlice` 之雜湊計算失敗);**擁有者鎖 8**(server:`admit`、`readOutput`、`replyPacket`、`readControl`(2026-12-23 起;原 `failPayload`,R38);client:`attemptFailed`、各入口拒絕、`ctx.wrapProgress`(2026-10-13 起;原 `cbProgressSafe`)、`invalid state`)。權威判定在 `test/unit-ruleSites.test.mjs`(剝註解後計數)。
 
-> **run02(2026-10-13)之改寫(前端中止,R27)**:client 之 error 事件一律經「一次公開呼叫」之脈絡 `ctx.emit` 發出,中止後一律不發;唯一例外為 `openCall` 之 `invalid opt.signal`(型別錯誤時尚無中止範圍,以 `evEmit` 直接發出)。**總量 10 不變而組成改變**:新增 `invalid opt.signal` +1、`cbProgressSafe` 與 `sendDataSlice` 之包裝收斂為 `ctx.wrapProgress` 一處 −1(主控裁示原預估 10 → 11,係以收斂前之結構估算)。計數錨改為 `(evEmit|ctx.emit)('error'`(`test/unit-ruleSites.test.mjs` 之 R5)。**中止不是一次嘗試之失敗**:中止後之失敗(在途請求之 CanceledError、合併查詢之 state:error、sizeSlice mismatch、管理器路徑之 getToken error、cbProgress error)0 則;中止前已發者不收回。
+> **2026-10-13 之改寫(前端中止,R27)**:client 之 error 事件一律經「一次公開呼叫」之脈絡 `ctx.emit` 發出,中止後一律不發;唯一例外為 `openCall` 之 `invalid opt.signal`(型別錯誤時尚無中止範圍,以 `evEmit` 直接發出)。**總量 10 不變而組成改變**:新增 `invalid opt.signal` +1、`cbProgressSafe` 與 `sendDataSlice` 之包裝收斂為 `ctx.wrapProgress` 一處 −1(主控裁示原預估 10 → 11,係以收斂前之結構估算)。計數錨改為 `(evEmit|ctx.emit)('error'`(`test/unit-ruleSites.test.mjs` 之 R5)。**中止不是一次嘗試之失敗**:中止後之失敗(在途請求之 CanceledError、合併查詢之 state:error、sizeSlice mismatch、管理器路徑之 getToken error、cbProgress error)0 則;中止前已發者不收回。
 
 > **第十一輪之改寫(B 卷 §③-3.6)**:總量數字只能偵測「有人增刪了一處」,偵測不到「同一次失敗發了兩則」或「某條路由漏了處置」;路由層收斂後總量必變,只改數字則鎖形同虛設。故本條改以**擁有者鎖**(擁有者之個數,有下界意義)為分辨力來源,總量降級為維護提示(維護規則第 6 條);server 側另以行為表 `test/api-errorEventOnce.test.mjs`(失敗種類 × 六路由,成員取自 `test/tools/api-axes.mjs` 之 `allRoutes`)逐格斷言則數、訊息、狀態碼,並鎖「權限未通過不發 handler 事件」與「六路由所見之 authorization」。**分辨力已驗**:把 `src/routeSpec.mjs` 之 `dwgf.authFrom` 改錯 → 該表與 `unit-routeSpec` 各 1 紅(而 325 條舊測試全綠 —— B 卷 B4 所指之靜默壞格)。
 
@@ -315,6 +325,7 @@ grep -c "serverError" src/WConverhpClient.mjs              # 剝註解後須為 
 | download 形狀錯誤(`/dwgfn`) | 1(`:1455`,第五輪補) | 1 | 已套 |
 | download 應用端 reject | 0(三路由一致) | 0 | 已套 |
 | `/slc` 連線中斷 / 寫入失敗 | 1(第三輪修 #15 前為 2) | 1 | 已套 |
+| `/slc` 接收時拋出未預期之例外 | 1(該路由之 catch:`receive` 之兩種固定訊息以外者) | 1 | **已套(2026-12-24)**:原為 0 則,且原始例外進錯誤封包(R17)、寫入串流與暫存檔不收;`api-replyFixedMessage` |
 | `.ro` 序列化失敗 | 1(由外層 encodeOut 唯一持有;mmg 不再另報) | 1 | **已套**(#33) |
 | `/main` 畸形本體 | 1 | 1 | **已套**(#26) |
 | 標頭值非法(`Return-Msg`) | n/a(改為略過該標頭, 不再是失敗) | n/a | **已套**(#25) |
@@ -327,23 +338,28 @@ grep -c "serverError" src/WConverhpClient.mjs              # 剝註解後須為 
 | **client:傳輸層失敗(連不上、逾時、413、5xx)** | 每次嘗試 1(`attemptFailed`) | 每次嘗試 1 | **已套(第十一輪 N3)**:原為 0 則(實測四種皆 0);413 因不重試而恰 1 |
 | **上傳管線受理新工作而無 upload 接聽者(`/slc`、`/ulctr` 三模式)** | 1(`requireListener`) | 1 | **已套(第十二輪)**:原為 0 則且落檔(R12) |
 | **前端於 admit 期間中斷(五條 POST 路由)** | 1(`readBody` 之補判、`/slc` 之 onAbort) | 1 | **已套(第十二輪)**:原為 0 則且 handler 永不終結(R12) |
-| **建構期:曝露與存取控制選項有給而無效** | 每選項 1(`errsOpt` 迴圈) | 每選項 1 | **已套(第十二輪)**:原為 0 則且靜默退回最寬鬆(R26) |
+| **建構期:曝露與存取控制選項有給而無效** | 每選項 1(`errsOpt` 迴圈) | 每選項 1 | **已套(第十二輪)**:原為 0 則且靜默退回最寬鬆(R26);2026-12-24 加入 `maxSizeUpload` |
+| **`/main` 封包元素數超過 `maxNodes`** | 1(`/main` 之既有派發點,文字格式不變:`invalid request packet for apiMain: …`) | 1 | **已套(2026-12-24,R38)**;回應標示不可重試,`execute` 0 次;`api-maxNodes` |
+| **`verifyConn` 逾 `checkTimeoutMs` 未落定** | 1(`checkConn` 既有之 catch,`verifyConn error for apiType[…]: timeout[…ms]`) | 1 | **已套(2026-12-24,R12)**:原為 0 則且處理函數永久懸置;逾時後才落定者 0 則;`api-verifyTimeout` |
+| **本體超過上限(413)** | 0;丟棄期間前端斷線者:以 `Content-Length` 判定 0、以計數判定 1(接收失敗) | 同左 | 未變(2026-12-24 改由套件於驗證後判定,則數沿用,R38);`api-overLimit`、`api-verifyBeforeBody` |
+| 切片序號與總數不合、`file is too large`、`upload is unavailable` | 0 | 0(參數錯誤與建構參數所定之拒絕) | 已套(2026-12-24);`api-sliceNumbers`、`api-maxSizeUpload` |
 | 上傳之 `.ro` 損毀且無接聽者 | 2(損毀之記錄 1 + 無人接聽 1) | 2(兩件不同失敗) | 已套(第十二輪以 `api-uploadNoListener` 鎖住;非重複) |
-| **client:`opt.signal` 有給而非 AbortSignal** | 每次呼叫 1(`openCall`) | 1 | **已套(run02,主控裁示 Q2)**;`api-clientAbort`、`e2e-abort` |
-| **client:中止(`opt.signal`)之後之任何失敗** | 0(`ctx.emit` 之閘門) | 0(中止不是一次嘗試之失敗) | **已套(run02,R27)**:修正前無中止能力;`api-clientAbort` 以「`abort()` 返回後(含其同步期間)」量 |
+| **client:`opt.signal` 有給而非 AbortSignal** | 每次呼叫 1(`openCall`) | 1 | **已套(2026-10-13)**;`api-clientAbort`、`e2e-abort` |
+| **client:中止(`opt.signal`)之後之任何失敗** | 0(`ctx.emit` 之閘門) | 0(中止不是一次嘗試之失敗) | **已套(2026-10-13,R27)**:修正前無中止能力;`api-clientAbort` 以「`abort()` 返回後(含其同步期間)」量 |
 
 **第十一輪:client 側改以「失敗種類 × 計數單位 × 擁有者」為表(B 卷 §③-3.3(4)),站點數不再是判準,改鎖「每一列各有一個擁有者且擁有者數 = 列數」**
 
 | 失敗種類 | 計數單位 | 則數 | 擁有者 |
 |---|---|---|---|
 | 凡一次嘗試之失敗(傳輸:連不上、逾時、413、5xx;業務:錯誤封包、`Return-Type:error`;封包解析;getToken 拋錯) | 每次嘗試 | 1 | `callApi` 重試迴圈內之 `attemptFailed`(**唯一**);事件值經 `classifyFailure` 與最終拒絕值同一算法(413 → `Payload Too Large`) |
+| **切片送出失敗而該片已讀不到**(上傳途中檔案被刪除、清空、改動;2026-12-24) | 每次呼叫(不重試) | 1 | `callApi` 之 `attemptFailed`(同上列之唯一出口;不需重試於 `callApiCore` 之失敗處標示,R29),值為讀取之錯誤訊息。原為每次嘗試一則網路錯誤、重試至次數用盡 |
 | 合併查詢之 `state:error`(HTTP 成功、本體為終結態,不經迴圈) | 每次查詢 | 1 | `checkMerging` 呼叫同一個 `attemptFailed`(第十輪 F6 之站點;A 卷指出照字面收斂會使此格靜默退回 0 則而唯一測試不計數,故 `api-uploadMergeError` 改為計數並斷言恰一則) |
-| 入口即拒絕(`invalid opt.signal`(run02)、`invalid input for upload`、`invalid fdDownload`、`input can not be serialized`、`sizeSlice mismatch`、管理器路徑之 `getToken error`、**upload 之雜湊計算失敗(2026-10-14)**) | 每次呼叫 | 1 | 各入口(不進重試鏈);`invalid opt.signal` 以外皆經 `ctx.emit`;雜湊計算失敗之值經 `classifyFailure`(原以原始錯誤物件拒絕且 0 則:nodejs `fs.openAsBlob` 後改寫檔案 → `NotReadableError`,實測) |
-| `cbProgress` 拋錯 | 每次請求(只報首次) | 1 | `ctx.wrapProgress`(run02 起;原為 `cbProgressSafe` 與 `sendDataSlice` 之包裝兩處手寫) |
+| 入口即拒絕(`invalid opt.signal`(2026-10-13)、`invalid input for upload`、`invalid fdDownload`、`input can not be serialized`、`sizeSlice mismatch`、管理器路徑之 `getToken error`、**upload 之雜湊計算失敗(2026-10-14)**) | 每次呼叫 | 1 | 各入口(不進重試鏈);`invalid opt.signal` 以外皆經 `ctx.emit`;雜湊計算失敗之值經 `classifyFailure`(原以原始錯誤物件拒絕且 0 則:nodejs `fs.openAsBlob` 後改寫檔案 → `NotReadableError`,實測) |
+| `cbProgress` 拋錯 | 每次請求(只報首次) | 1 | `ctx.wrapProgress`(2026-10-13 起;原為 `cbProgressSafe` 與 `sendDataSlice` 之包裝兩處手寫) |
 | 中止(`opt.signal`)之後 | — | 0 | `ctx.emit` 之閘門(R27) |
 | `invalid state` | 每次呼叫 | 1 | `execute` |
 
-> **2026-10-14 結局判定修正(審計 run01 → 修正 run02,主控裁示 1–4)**:本表第一列之「`attemptFailed` 為一次嘗試失敗之**唯一**出口」修正前不成立 —— `callApi` 以 wsemi `pmConvertResolve` 分類嘗試結果,拒絕值之 `reason === 'cancelled'` 者被分為第三態而不進迴圈,以 `''` 結束:**0 則、不重試**(應用端拒絕值、其 `toJSON`、getToken 拒絕值、宿主 axios 攔截器之值、`signal.reason` 皆可觸發;CLAUDE.md 之 failTwice 以取消形狀實作即破);另 `isNoRetry` 以 `get(msg,'response.status') === 413` 對任意失敗值判不重試。修法:`callApi` 以自身之 `attempt`(try/catch)取 `{ state, msg }`,不再 import `pmConvertResolve`;不需重試改於來源標示(R29)。帳本之盲點:擁有者鎖只數 `attemptFailed(` 之呼叫點(2),量不到「有一條不經它的出口」—— 出口是由輔助函式之第三態產生,不是本檔之一行程式碼;行為面改由 `test/api-clientOutcomeShapes.test.mjs`(形狀軸 × 來源 × 路徑)鎖住。
+> **2026-10-14 結局判定修正(審計與其修正,主控裁示 1–4)**:本表第一列之「`attemptFailed` 為一次嘗試失敗之**唯一**出口」修正前不成立 —— `callApi` 以 wsemi `pmConvertResolve` 分類嘗試結果,拒絕值之 `reason === 'cancelled'` 者被分為第三態而不進迴圈,以 `''` 結束:**0 則、不重試**(應用端拒絕值、其 `toJSON`、getToken 拒絕值、宿主 axios 攔截器之值、`signal.reason` 皆可觸發;CLAUDE.md 之 failTwice 以取消形狀實作即破);另 `isNoRetry` 以 `get(msg,'response.status') === 413` 對任意失敗值判不重試。修法:`callApi` 以自身之 `attempt`(try/catch)取 `{ state, msg }`,不再 import `pmConvertResolve`;不需重試改於來源標示(R29)。帳本之盲點:擁有者鎖只數 `attemptFailed(` 之呼叫點(2),量不到「有一條不經它的出口」—— 出口是由輔助函式之第三態產生,不是本檔之一行程式碼;行為面改由 `test/api-clientOutcomeShapes.test.mjs`(形狀軸 × 來源 × 路徑)鎖住。
 
 **明文裁定(B 卷 B1)**:合併輪詢無限,長時間斷線之 `upload()` 每輪查詢各自重試並各發事件,**事件數無上界**(每輪最多 1+retryUpload 則,速率受退避約束,估算約 11 則 / 6.6 分鐘)—— 與「重試導致等待久」同族之刻意,已寫進 client JSDoc;不需要者不註冊 `error` 監聽器。修正前業務錯誤側本就每 2 秒一則(伺服器有回應故無退避),本輪之增量噪音小於既有噪音。機械化保護:`test/api-clientAttemptEvents.test.mjs`(ECONNREFUSED ×3、413 ×1、5xx ×3、timeout ×2,與 retry>0 之業務錯誤對照組 ×3 不變)。
 
@@ -393,7 +409,7 @@ grep -c "serverError" src/WConverhpClient.mjs              # 剝註解後須為 
 
 **第九輪新增之站點(P5/P6)**:`checkTotalHash` 之 `:92` 以 `indexOf(\`${fileHash}_\`) >= 0` 判定切片檔(應為 `startsWith`,否則 `<其他前綴><fileHash>_<n>` 會被誤認為本檔切片),其後 `:110-115` 以 `sep` + `last` 解析索引,解析失敗即 `throw`。兩者為同一段邏輯之前後半。**注意本站點受 R14 約束**:實際執行者為 `checkTotalHash.wk.umd.js`,只改 `.mjs` 無效。
 
-**2026-10-14 新增之站點(審計 run01 → 修正 run02,主控裁示 1)**
+**2026-10-14 新增之站點(審計與其修正,主控裁示 1)**
 
 | 情境 | 現況 | 狀態 |
 |---|---|---|
@@ -471,7 +487,7 @@ grep -rn "\['dw', *'dwgf'\]" test/*.test.mjs | grep -v unit-axisCoverage    # �
 **盤點指令**
 ```bash
 grep -n "cbProgress(" src/WConverhpClient.mjs        # 每一個呼叫點所在之函數都須有補預設
-grep -n "isCallbackFun(cb)" src/WConverhpClient.mjs  # run02 起為 1: ctx.wrapProgress(補預設之唯一擁有者; 原為 isfun(cbProgress) 2 處: send 與 sendDataSlice; 2026-12-03 起判定經 isCallbackFun)
+grep -n "isCallbackFun(cb)" src/WConverhpClient.mjs  # 2026-10-13 起為 1: ctx.wrapProgress(補預設之唯一擁有者; 原為 isfun(cbProgress) 2 處: send 與 sendDataSlice; 2026-12-03 起判定經 isCallbackFun)
 grep -nE "ctx\.wrapProgress\((get\(opt, 'cbProgress'\)|cbProgress)\)" src/WConverhpClient.mjs   # 須為 2: send 與 sendDataSlice 各於第一次使用前經之
 ```
 
@@ -483,7 +499,7 @@ grep -nE "ctx\.wrapProgress\((get\(opt, 'cbProgress'\)|cbProgress)\)" src/WConve
 | `:806`、`:814`(切片累計/合併完成) | `sendDataSlice` | `sendDataSlice` 開頭 | **已套**(第七輪) |
 | **`fdDownload`** | `downloadNodejs` 入口 | `downloadNodejs` 開頭以 `isestr` 檢核後即拒絕 | **已套(第九輪)** |
 
-> **run02(2026-10-13)**:前兩列之補預設由兩處手寫收斂為呼叫層級之 `ctx.wrapProgress` 一處(帳本 R27 之進度出口,兼 R13 之拋錯保護與「中止後不呼叫」);站點(`send`、`sendDataSlice`)不變,擁有者由 2 個變 1 個。
+> **2026-10-13**:前兩列之補預設由兩處手寫收斂為呼叫層級之 `ctx.wrapProgress` 一處(帳本 R27 之進度出口,兼 R13 之拋錯保護與「中止後不呼叫」);站點(`send`、`sendDataSlice`)不變,擁有者由 2 個變 1 個。
 
 **第九輪新增之站點(`fdDownload`)**:本條原只盤點 `cbProgress`,而規則陳述為「公開方法之**選用參數**,凡有直接使用之處,該處須自行補預設」。`download` 之 `opt.fdDownload` 同屬選用參數且同樣被直接使用,未給時 `fs.mkdirSync('')` 拋 `ENOENT: no such file or directory, mkdir ''`(實測 `tmp/probe_r9_hostile.mjs` E1),再經 `send` 之重試鏈重試 `retryDownload` 次(預設 2,含 1.0s + 1.78s 退避)後才以 ENOENT 訊息失敗 —— **呼叫端不會知道是自己沒給參數**。屬「可證明不需重試」(結果僅由 client 自身參數決定),應於入口即以明確訊息拒絕。
 
@@ -514,7 +530,7 @@ grep -nE "ctx\.wrapProgress\((get\(opt, 'cbProgress'\)|cbProgress)\)" src/WConve
 **盤點指令**
 ```bash
 grep -nE "get\((err|e|res), '(message|stack)'|\b(err|e|res)\.(message|stack)\b|String\((err|e|res)\)" src/*.mjs   # 扣掉註解後須為 0(第十一輪錨點加入 res: client 之 send 曾以 get(res,'stack') 兜底, 變數叫 res 而躲過原指令, A 卷 §①-1.4; 另原文之 \b 曾被存成 0x08 控制字元而使指令不可複製, 已改為字面)
-grep -c "getErrorMessage(" src/*.mjs                                                            # 剝註解後合計須為 28(第十輪 19 → 28, 第十一輪 28 → 30, run02 30 → 29, 2026-12-23 29 → 28;裸 grep 會多計註解行,權威判定在 unit-ruleSites)
+grep -c "getErrorMessage(" src/*.mjs                                                            # 剝註解後合計須為 28(第十輪 19 → 28, 第十一輪 28 → 30, 2026-10-13 30 → 29, 2026-12-23 29 → 28, 2026-12-24 28 → 27 → 28;裸 grep 會多計註解行,權威判定在 unit-ruleSites)
 ```
 **第一條指令裸跑會得 5,全為假陽性**:四處為 `console.log(..., err) //使用err.message會過於簡化...` 之**行尾註解**,一處在 `attempt.mjs` 之區塊註解內。權威判定在 `test/unit-ruleSites.test.mjs` 之 `stripCode`(剝除註解後為 **0**),**不要拿裸 grep 的結果下結論** —— 與 R8 曾發生之情形同型(盤點指令自身有假陽性而宣稱須為 0)。
 **注意**:本專案檔案為 CRLF。以 `'
@@ -523,7 +539,7 @@ grep -c "getErrorMessage(" src/*.mjs                                            
 ?
 /`。
 
-**站點數:28(已套 28 / 未套 0)** —— 2026-12-23 29 → 28(server 之 `failPayload` 移除;無效封包之原因改為固定詞彙,R38);run02 30 → 29(client 之 cbProgress 拋錯保護兩處收斂為 `ctx.wrapProgress` 一處 −1);第九輪 14 → 19;第十輪 19 → 28(server 之請求端值進樣板 ×3、建構期失敗 ×2、`internal` ×1;managerMergeSlices 之 `removeStateFile` ×1 與 queueId 樣板 ×1;client 之 JSON 序列化 ×1);第十一輪 28 → 30(server 之 `failPayload` +1、`readOutput` 統一三路由之欄位失敗訊息而取代 `/dwgf` 與 `/dw` 之 fileSize 樣板 −1;client 之 `classifyFailure` +1(取代 `get(res,'stack')`,`attemptFailed` 之事件值亦經之)、`downloadBrowser` 之 getToken 拋錯 +1)。本數為總量鎖(維護提示),「禁用寫法為 0」那條才是擁有者鎖
+**站點數:28(已套 28 / 未套 0)** —— 2026-12-24 27 → 28(`/slc` 接收時未預期之例外);同日稍早 28 → 27(`/ulctr` 之 `invalid mode in payload` 改為固定文字,不再取值,R17);2026-12-23 29 → 28(server 之 `failPayload` 移除;無效封包之原因改為固定詞彙,R38);2026-10-13 30 → 29(client 之 cbProgress 拋錯保護兩處收斂為 `ctx.wrapProgress` 一處 −1);第九輪 14 → 19;第十輪 19 → 28(server 之請求端值進樣板 ×3、建構期失敗 ×2、`internal` ×1;managerMergeSlices 之 `removeStateFile` ×1 與 queueId 樣板 ×1;client 之 JSON 序列化 ×1);第十一輪 28 → 30(server 之 `failPayload` +1、`readOutput` 統一三路由之欄位失敗訊息而取代 `/dwgf` 與 `/dw` 之 fileSize 樣板 −1;client 之 `classifyFailure` +1(取代 `get(res,'stack')`,`attemptFailed` 之事件值亦經之)、`downloadBrowser` 之 getToken 拋錯 +1)。本數為總量鎖(維護提示),「禁用寫法為 0」那條才是擁有者鎖
 
 | 站點 | err 之來源 | 應用端可控 |
 |---|---|---|
@@ -565,7 +581,7 @@ grep -c "getErrorMessage(" src/*.mjs                                            
 
 | 站點 | 值之來源 |
 |---|---|
-| `/ulctr` 之 `invalid mode[...]`(於檢核前進樣板) | 請求 JSON |
+| `/ulctr` 之 `invalid mode[...]`(於檢核前進樣板);**2026-12-24 起為固定文字 `invalid mode in payload`,不再取值**(R17) | 請求 JSON |
 | `/main` 之 `invalid request packet for apiMain: ...`(解碼成功但非物件者) | 請求本體(A1,兩份複審獨立發現) |
 | `/main` 之 `execute func[...] output can not be serialized` | 請求本體 |
 | `managerMergeSlices` 之 `invalid queueId[...]`(原另有 `invalid id[${id}]` 分支,已併入並補 reason 使兩者事件則數一致,A2) | 請求 JSON |
@@ -575,7 +591,8 @@ grep -c "getErrorMessage(" src/*.mjs                                            
 **盤點指令(修訂)**
 ```bash
 # 除既有兩條外, 另掃「應用端或請求端值直接進樣板」(第十輪更正: 原指令 'invalid fileSize\[\${' 對修正後之寫法 ${getErrorMessage(fileSize)} 亦命中, 恆不為 0, 無分辨力)
-grep -n 'invalid fileSize\[\${fileSize\|invalid mode\[\${mode\|\${get(inp, .func\|\${get(rdInp, .msg' src/WConverhpServer.mjs   # 須為 0
+grep -n 'invalid fileSize\[\${fileSize\|\${get(inp, .func\|\${get(rdInp, .msg' src/WConverhpServer.mjs   # 須為 0
+grep -n 'invalid mode\[' src/WConverhpServer.mjs                                                                   # 須為 0(2026-12-24 起請求端之 mode 不進訊息; 原樣式 invalid mode[${mode 於改後恆不命中而失去作用)
 grep -n 'invalid id\[\${id' src/managerMergeSlices.mjs | grep -v "^[0-9]*:\s*//" | wc -l                                          # 須為 0(修正前為 1; 須排除註解行 —— qGet 之註解記載了原寫法; S4 之 reason 內之 queueId[${id}] 已通過 isSafeId 檢核而為字串, 故不可一併搜 queueId\[)
 ```
 
@@ -763,14 +780,16 @@ node tmp/probe_r9_hang.mjs                            # A/C 須為 HTTP 200 + 1 
 |---|---|---|---|
 | **N1 完全未註冊監聽器** | `ev.listenerCount(name)` 回 0 —— **現在的狀態** | 無 | **套件責任,修** |
 | N2 註冊了但忘記呼叫 pm | 只能裝計時器 | 監聽器很慢但正常 | 呼叫端責任,不修 |
-| N3 `verifyConn` 回永不 settle 之 promise | 只能裝計時器 | `verifyConn` 很慢但正常 —— **本檔 JSDoc 範例內即有 `await w.delay(3000)`** | 呼叫端責任,不修 |
+| **N3 `verifyConn` 回永不 settle 之 promise** | 只能裝計時器 | `verifyConn` 很慢但正常(本檔 JSDoc 範例內之 `await w.delay(3000)` 低於 10 秒之預設) | **套件責任,已修(2026-12-24 改判;原判呼叫端責任)**:依跨套件規格〈服務端之檢測原則〉D1(2026-12-23)「非同步之檢查須有時限」。`verifyConn` 為安全檢查,於讀取本體之前執行,懸置者占用連線與處理函數而無任何紀錄;時限由使用端以 `opt.checkTimeoutMs` 決定(預設 10000),故不是套件代為判斷「永遠不會」,見下方〈N3 之實作〉 |
 | N4 監聽器 `pm.resolve(一個 pending promise)` | 可同步得知「resolve 了 thenable」,但那是**合法用法** | 該 promise 只是稍後才 settle | 呼叫端責任,不修 |
 | N5 應用端串流永不 `end` | pipeline 回 `ERR_STREAM_PREMATURE_CLOSE` | **使用者主動取消下載**(實測 `tmp/probe_r9_n5.mjs` 之 A 與 E:錯誤碼相同、來源皆 `destroyed=true`、事件皆 0 則) | 呼叫端責任,不修 |
 | **N6 前端於 handler 訂閱本體事件前即中斷**(第十二輪新列) | 訂閱時 `req.payload.destroyed` 已為真 —— **現在的狀態** | 無(本體送達但未讀取者並非 destroyed,已以對照組實測) | **套件責任,修(第十二輪)**:套件有自己開的 fd 與在途 handler(未了義務) |
 
-**分界線在 N1(及第十二輪之 N6)與其餘四者之間,不在 N2 與 N3/N4/N5 之間。** N1 判的是**現在的狀態**;N2–N5 判的都是「**永遠不會**」—— 對無限未來的斷言,而任何有限時點都與「還沒好」不可分辨。E4 之「資訊在誰手上」即為此句之另一種說法。
+**分界線在 N1(及第十二輪之 N6)與 N2、N4、N5 之間。** N1 判的是**現在的狀態**;N2、N4、N5 判的都是「**永遠不會**」—— 對無限未來的斷言,而任何有限時點都與「還沒好」不可分辨。E4 之「資訊在誰手上」即為此句之另一種說法。N3 原同屬後者,2026-12-24 依跨套件規格 D1 改判:安全檢查須有時限,界線由規格與使用端之選項畫定。
 
-**N2–N5 一律不修、不寫 JSDoc 警語、不寫測試。** 寫警語等於宣稱套件對此有責任;寫測試等於把它收編為套件契約。
+**N2、N4、N5 一律不修、不寫 JSDoc 警語、不寫測試。** 寫警語等於宣稱套件對此有責任;寫測試等於把它收編為套件契約。
+
+**N3 之實作(2026-12-24)**:`checkConn` 只對既有之 `ispm(m)` 分支以 wsemi `pmTimeout(m, checkTimeoutMs)` 等候;逾時即 reject 而走既有之 catch:`permission denied` + 一則 `verifyConn error for apiType[…]: timeout[…ms]`。其餘判定不變(只有 `=== true` 才放行;同步值照判;thenable 視為其他值)。逾時後才落定者不採用、0 則事件、不成為未處理之 rejection。同步函數執行中無法中斷,時限對其無效(JSDoc 明載)。已開始之等候不隨連線中斷或 `stop()` 取消,未落定之 Promise 使行程於 `stop()` 後最長延後該時限才結束(JSDoc 明載;`pmTimeout` 之擴充見 `sgud/feedback/feedback.md` #25)。不用 `pm2resolve`:其對 `reason: 'cancelled'` 之特例會改掉事件文字(R29)。盤點:`grep -n "pmTimeout(" src/WConverhpServer.mjs` 須恰 1 處(`checkConn` 內);測試:`api-verifyTimeout`(六路由、遲到之 `true` 與 reject、同步函數、選項值域)。
 
 **已否決之修法(附否決理由,勿重提)**:
 
@@ -778,10 +797,10 @@ node tmp/probe_r9_hang.mjs                            # A/C 須為 HTTP 200 + 1 
 |---|---|
 | **以「呼叫端消失」為終結條件**(偵測 `req.raw.res` 之 close / `request.active()`) | 「呼叫端消失」與「應用端不回話」是**獨立兩事**。實測逐格:對 N2 有效(但 N2 已裁定不修)、N3 無對象(`checkConn` 之 `await m` 沒有 pm 可 settle)、N4 為 no-op(`resolve(thenable)` 後 reject 無效)、N5 無增益(來源現況已 `destroyed=true`)。**真正關上的唯一一格,就是已裁定不修的那一格。** 另:三條 RPC 路由中斷時套件**沒有自己的資源**要清(不同於 `/slc` 之 `onAbort`,那清的是套件自己開的寫入 fd),故「對稱破缺」之論證不成立 |
 | 於 `buildDownloadSource` 之 pipeline callback 對 `ERR_STREAM_PREMATURE_CLOSE` 發事件 | **每一次使用者取消下載都會變成一則 error 事件**(實測 A 與 E 不可分辨),且與 `:120` 之既有刻意設計「來源自身出錯或前端中斷則不另報」直接牴觸 |
-| 強制逾時 / 可選逾時選項 | 與「刻意關閉 server/socket 逾時」及「套件不替使用者決定次數與頻率」牴觸 |
+| 對 N2、N4、N5 強制逾時 / 可選逾時選項 | 與「刻意關閉 server/socket 逾時」及「套件不替使用者決定次數與頻率」牴觸。`verifyConn`(N3)不在此列:2026-12-24 依規格 D1 設 `opt.checkTimeoutMs` |
 | 契約由 settle pm 改為回傳值 | 回傳值一樣可為永不 settle 之 promise,對五格零效益;且須自建派發機制,重蹈 R11 教訓其二 |
 
-**唯一可處理 N2–N5 者為「期限傳遞」**(client 把自身 `opt.timeout` 以標頭傳給 server,server 據以設該次請求上限)。其之所以可行,正是因為它**不試圖判斷**「永遠不會」,而是讓呼叫端畫線 —— 不可分辨之事,本就該由有權決定者畫界。業界慣例為 gRPC 之 `grpc-timeout` 標頭(HTTP/REST 無統一標準,多用 `x-deadline` 類自訂標頭)。**代價**:①會一併終結已裁定不修之 N2 ②`timeout: 0`(套件明載之「不逾時」語意)時整個機制失效 ③新增協定表面。**列為獨立提案,不在第九輪範圍。**
+**唯一可處理 N2、N4、N5 者為「期限傳遞」**(client 把自身 `opt.timeout` 以標頭傳給 server,server 據以設該次請求上限)。其之所以可行,正是因為它**不試圖判斷**「永遠不會」,而是讓呼叫端畫線 —— 不可分辨之事,本就該由有權決定者畫界。業界慣例為 gRPC 之 `grpc-timeout` 標頭(HTTP/REST 無統一標準,多用 `x-deadline` 類自訂標頭)。**代價**:①會一併終結已裁定不修之 N2 ②`timeout: 0`(套件明載之「不逾時」語意)時整個機制失效 ③新增協定表面。**列為獨立提案,不在第九輪範圍。**
 
 ### R12 之第十二輪延伸(2026-10-13):上傳管線之受理點;admit 期間之中斷;在途消費之跨實例隔離
 
@@ -829,7 +848,7 @@ node tmp/r12/probe_abort_admit.mjs src                            # /main、/slc
 
 ### R13 應用端交出之回呼一律於套件之保護內呼叫
 
-**狀態:第九輪新立並於同輪修正(2026-09-10),缺口 0**。實作為 `WConverhpClient.mjs` 之 `cbProgressSafe`(run02 起收斂為呼叫層級之 `ctx.wrapProgress`,見 R27)
+**狀態:第九輪新立並於同輪修正(2026-09-10),缺口 0**。實作為 `WConverhpClient.mjs` 之 `cbProgressSafe`(2026-10-13 起收斂為呼叫層級之 `ctx.wrapProgress`,見 R27)
 
 **規則**:凡套件主動呼叫應用端交出之函數(事件監聽器、`cbProgress`、`getToken`、`verifyConn`),該呼叫須在套件之保護內,其同步拋錯不得成為行程級例外。
 
@@ -848,7 +867,7 @@ uncaughtException: cbProgress boom
 ```bash
 grep -n "cbProgress(\|fetchToken()\|verifyConn(" src/WConverhpClient.mjs src/WConverhpServer.mjs
 grep -c "getToken()" src/WConverhpClient.mjs      # 須為 1: getToken 之呼叫只在 fetchToken 內(取值 + await + undefined/null → 空字串之唯一擁有者; 處置留在兩個呼叫點)
-grep -c "await ctx.callApp(() => fetchToken())" src/WConverhpClient.mjs   # 須為 2(callApiCore 每次嘗試、downloadBrowser 管理器路徑於 dwgfn 成功後); run02 起經呼叫層級之出口 ctx.callApp: 已中止即不呼叫、懸置中不再等待(R27)
+grep -c "await ctx.callApp(() => fetchToken())" src/WConverhpClient.mjs   # 須為 2(callApiCore 每次嘗試、downloadBrowser 管理器路徑於 dwgfn 成功後); 2026-10-13 起經呼叫層級之出口 ctx.callApp: 已中止即不呼叫、懸置中不再等待(R27)
 ```
 
 **站點數:7(已套 7 / 未套 0)** —— 第十一輪更正(A 卷 A4):原站點 4 之括號內自承「`downloadBrowser` 為組 URL 另取一次」,而「已套」之敘述(在 async 函數內、拋錯進重試)只對 `callApiCore` 成立,**涵蓋不到第二個呼叫點**;該點無 `undefined/null` 正規化(URL 帶 `token=undefined`,伺服器 `isestr('undefined')` 為真而以 `Bearer undefined` 交 verifyConn)、拋錯原樣逸出 `download()`。教訓可轉移:**凡「已套」那一列的敘述裡出現第二個站點名,該站點就要各自有一列與各自的判準**
@@ -863,11 +882,11 @@ grep -c "await ctx.callApp(() => fetchToken())" src/WConverhpClient.mjs   # 須�
 | 5 | **client 之 `cbProgress`(`:523` onUploadProgress)** | **無** | **未套 —— 行程死亡** |
 | 6 | **client 之 `cbProgress`(`:539` onDownloadProgress)** | **無** | **未套 —— 行程死亡** |
 
-> **2026-10-14 更正(審計 run01 → 修正 run02,主控裁示 1、2)**:#4a 之「已套」修正前於下列形狀**不成立** —— getToken 以 `{reason:'cancelled'}`(含同步拋、thenable 拒絕、Error 帶該欄)拒絕:`''`、0 則、不重試;以已撤銷之 Proxy 或 `reason` 為拋錯 getter 之物件拒絕:wsemi `pmConvertResolve` 之 `.catch` 內讀 `reason` 拋錯 → 呼叫永不 settle + 未處理之 rejection(**Node 行程結束**,即本條所禁之行程級例外);以 `{response:{status:413}}` 拒絕:不重試;回 thenable 解出 undefined:送字面 `Bearer undefined`(wsemi `ispm` 不認 thenable,跳過 `fetchToken` 之正規化)。修法:嘗試結果以自身之 try 分類、不需重試以自建包裝之參照識別、`classifyFailure` 之讀取包 try(R29);`fetchToken` 一律 `await`。**#4a 之判準自此為**:getToken 之任何拋出或拒絕值(含惡意值)皆為該次嘗試之失敗 —— 每次嘗試一則事件、照常重試、最終以**原值**拒絕(Error 者為其訊息;惡意值原樣交出,其讀取由監聽器與呼叫端自行負責,主控裁示 2);機械化保護:`test/api-clientOutcomeShapes.test.mjs`(getToken 之形狀軸、序列、惡意值)、`test/api-clientToken.test.mjs`(thenable)。
+> **2026-10-14 更正(審計與其修正,主控裁示 1、2)**:#4a 之「已套」修正前於下列形狀**不成立** —— getToken 以 `{reason:'cancelled'}`(含同步拋、thenable 拒絕、Error 帶該欄)拒絕:`''`、0 則、不重試;以已撤銷之 Proxy 或 `reason` 為拋錯 getter 之物件拒絕:wsemi `pmConvertResolve` 之 `.catch` 內讀 `reason` 拋錯 → 呼叫永不 settle + 未處理之 rejection(**Node 行程結束**,即本條所禁之行程級例外);以 `{response:{status:413}}` 拒絕:不重試;回 thenable 解出 undefined:送字面 `Bearer undefined`(wsemi `ispm` 不認 thenable,跳過 `fetchToken` 之正規化)。修法:嘗試結果以自身之 try 分類、不需重試以自建包裝之參照識別、`classifyFailure` 之讀取包 try(R29);`fetchToken` 一律 `await`。**#4a 之判準自此為**:getToken 之任何拋出或拒絕值(含惡意值)皆為該次嘗試之失敗 —— 每次嘗試一則事件、照常重試、最終以**原值**拒絕(Error 者為其訊息;惡意值原樣交出,其讀取由監聽器與呼叫端自行負責,主控裁示 2);機械化保護:`test/api-clientOutcomeShapes.test.mjs`(getToken 之形狀軸、序列、惡意值)、`test/api-clientToken.test.mjs`(thenable)。
 
 以上 5、6 兩格已於第九輪修正:新增 `cbProgressSafe`,交予 axios 之兩個 progress 回呼一律經之。**只報首次** —— 進度回呼於單次請求內會觸發數十至數百次,逐次通報會把 error 通道灌爆;「本次請求之進度回呼壞了」為一個事實,故一則。
 
-> **run02(2026-10-13)**:#3、#5、#6 三格之保護(`cbProgressSafe` 與 `sendDataSlice` 之包裝,同一保護兩處手寫)收斂為呼叫層級之 `ctx.wrapProgress` 一處,並加「中止後不呼叫」—— axios 於取消時補送節流中之進度(瀏覽器於 `abort()` 同步期間、nodejs 於其後數 ms),傳輸層不保證取消後不再回呼(R27)。#4a、#4b 之 `getToken` 經 `ctx.callApp`。保護之語意(拋錯只報首次一則、不影響結果)不變。
+> **2026-10-13**:#3、#5、#6 三格之保護(`cbProgressSafe` 與 `sendDataSlice` 之包裝,同一保護兩處手寫)收斂為呼叫層級之 `ctx.wrapProgress` 一處,並加「中止後不呼叫」—— axios 於取消時補送節流中之進度(瀏覽器於 `abort()` 同步期間、nodejs 於其後數 ms),傳輸層不保證取消後不再回呼(R27)。#4a、#4b 之 `getToken` 經 `ctx.callApp`。保護之語意(拋錯只報首次一則、不影響結果)不變。
 
 **`sendDataSlice` 之三個呼叫點原判「刻意不套」,第九輪外部複審推翻並實測**:理由原為「落在呼叫鏈之 promise 內,拋錯使該次 promise reject 而非殺行程」—— 對其中兩個成立,對第三個不成立。
 
@@ -1011,7 +1030,7 @@ grep -nE "console\.log\(\`[^\`]*\`, (err|e|errL)\)" src/*.mjs | grep -v "^\S*: \
 
 **狀態:第十輪登記既有規則並補齊站點(2026-09-11),缺口 0**
 
-**規則**:凡回給前端之錯誤訊息(錯誤封包之內容、`Return-Msg` 標頭),不得含伺服器絕對路徑、底層例外之原文或其他實作細節;細節一律只進 error 事件供應用端診斷。應用端**自己交出的**拒絕值不在此限(依設計原樣傳回前端)。
+**規則**:凡回給前端之錯誤訊息(錯誤封包之內容、`Return-Msg` 標頭),不得含伺服器絕對路徑、底層例外之原文、**請求所帶之值**(2026-12-24 補;規格〈服務端之檢測原則〉D5、〈輸入參數之檢測機制〉V20)或其他實作細節;細節一律只進 error 事件供應用端診斷。應用端**自己交出的**拒絕值不在此限(依設計原樣傳回前端)。
 
 **why**:這是一條早已存在、卻**沒有名字**的規則 —— 同套件四處註解各自守著它(`/slc` 寫入失敗「細節(含伺服器路徑)僅以error事件通知應用端, 回前端之訊息不含路徑」、S5「不含路徑與底層細節」、check-total-hash 之 `delete out.path`「會外洩伺服器目錄結構」、`checkSlicesHash` 之「ENOENT訊息含伺服器絕對路徑, 會隨error回應外洩至前端」),唯獨 `/ulctr` 之 procCore 把 worker 與合併佇列之**例外**原樣放進錯誤封包。實測(A 卷 P5c、B 卷 P10):暫存資料夾不在時,前端收到 `Error: fd[<伺服器絕對路徑>] is not a folder`,伺服器 0 則事件。
 第九輪之 `workerError` 只處理「worker **回傳** `{error}`」,「worker **拋錯**」這一型沒有處置。沒有名字的規則,新增一條失敗型態時就沒有人去對照(與 R16 之由來同型)。
@@ -1020,6 +1039,7 @@ grep -nE "console\.log\(\`[^\`]*\`, (err|e|errL)\)" src/*.mjs | grep -v "^\S*: \
 ```bash
 grep -cE "(^|[^.])internal\('" src/WConverhpServer.mjs                               # 須為 3(第十一輪起 reply.internal(...) 為錯誤回覆器之 kind, 不計; 裸搜 internal(' 會得 4)
 grep -nE "await (checkTotalHash|checkSlicesHash|mmg\.push)\(" src/WConverhpServer.mjs   # 須為 0(不得繞過 internal; 此為擁有者鎖, 第一條為總量)
+npx mocha --no-parallel test/unit-ruleSites.test.mjs --grep R17                      # 以 AST 列出全部回前端之訊息引數: 字面者計數, 非字面者須逐一登記於該案之表
 ```
 
 **站點數:3(`internal` 之使用) + 4(既有之守護處)**
@@ -1032,7 +1052,21 @@ grep -nE "await (checkTotalHash|checkSlicesHash|mmg\.push)\(" src/WConverhpServe
 | `/slc` 寫入失敗、S5 之 `msg`、check-total-hash 之 `path`、`checkSlicesHash` 之存在檢查 | 各自既有之處置 | 已套(既有) |
 | `/ulctr` 之 merge-slices-get | 應用端拒絕值依設計原樣傳回;mmg.get 自身之非應用端失敗皆以 `reason` 走事件 | 刻意不經 `internal`(否則應用端拒絕值會被改寫) |
 
-**機械化保護**:`test/unit-ruleSites.test.mjs` 之 R17(上述兩條指令);行為面由 `tmp/r10A_p5_misc.mjs` 之 (c) 驗(修正前 `含伺服器路徑=true`、0 則;修正後 `check-total-hash failed`、1 則)。
+**2026-12-24之站點:回前端之訊息帶請求值或底層例外者 3 處改為固定文字**
+
+| 站點 | 改前(回前端) | 改後 | 狀態 |
+|---|---|---|---|
+| `/ulctr` 之 `mode` 不合 | `invalid mode[<請求值>] in payload` | `invalid mode in payload` | **已套** |
+| `/slc` 之切片寫入失敗 | `write chunk[i/n] of packageId[…] error` | `write chunk error` | **已套**(事件文字不變) |
+| `/slc` 之切片接收中斷 | `receive chunk[i/n] of packageId[…] error: <底層>` | `receive chunk error` | **已套**(事件文字不變) |
+| `/slc` 接收時未預期之例外(`receive` 同步拋錯) | 原始例外(原以 `out.error = err` 直接交出,0 則) | `receive chunk error` | **已套**:只放行 `receive` 之兩種固定訊息,其餘換為固定訊息並發一則事件;寫入串流關閉、暫存檔刪除 |
+| `readBody` 之 reject 值 `receive payload error: <底層>` | 向外拋出後由 hapi 回通用之 500 | — | 刻意不套:文字到不了前端,只進 hapi 之伺服器端紀錄;`api-abortDuringAdmit` 以其與事件同文驗「handler 以同一原因終結」 |
+| `/slc` 之成功訊息 `chunk[i/n] of packageId[…] done` | — | — | 刻意不套:不是錯誤訊息;序號與識別皆為該請求自己所帶且已通過檢核 |
+| `error` 事件(寫入、接收、收取、下載各則) | 帶序號、識別、底層訊息 | — | 刻意不套:為伺服器端之紀錄,應用端據以定位;文字不得改變 |
+
+> 副作用:應用端之拒絕值進封包而不進 `Return-Msg`,故改後 `Return-Msg` 之值皆為套件之固定文字,「非法標頭值略過該標頭」(R2 之 #25)自外部已無從觸發;該保護仍留(`unit-ruleSites` 之 R2 靜態鎖),供日後新增訊息時兜底。
+
+**機械化保護**:`test/unit-ruleSites.test.mjs` 之 R17(上述指令);`api-replyFixedMessage`(三則固定文字 × 封包與標頭;事件文字不變;切片接收時未預期之例外);行為面由 `tmp/r10A_p5_misc.mjs` 之 (c) 驗(修正前 `含伺服器路徑=true`、0 則;修正後 `check-total-hash failed`、1 則)。
 
 ---
 
@@ -1145,7 +1179,7 @@ ls src/*.mjs | wc -l   # 須為 15
 | 理由 | 檔 |
 |---|---|
 | **A 多檔共用** | `isSafeId`(server、checkSlicesHash、managerMergeSlices 三檔)、`sanitizeFilename`(server、client 兩檔;亦屬 B)、`encodeStrict`(server、client、managerMergeSlices)、`probeReadable`(server、encodeStrict;亦有 `unit-probeReadable`)、`isCallbackFun`(server、client;亦有 `unit-isCallbackFun`;2026-12-03,R36)、`retryOnBusy`(server、client、managerMergeSlices;亦有 `unit-retryOnBusy`;2026-12-22,R37) |
-| **B 重要且有獨立單元測試** | `managerMergeSlices`(`unit-mergeGeneration`)、`routeSpec`(`unit-routeSpec`)、`retryDelay`(`unit-retryDelay`)、`sanitizeFilename`(`unit-pathSafety`)、`abortScope`(`unit-abortScope`;run02 主控裁示「中止範圍移至獨立模組並以單元測試涵蓋」,只被 client 引用,故理由為 B 而非 A) |
+| **B 重要且有獨立單元測試** | `managerMergeSlices`(`unit-mergeGeneration`)、`routeSpec`(`unit-routeSpec`)、`retryDelay`(`unit-retryDelay`)、`sanitizeFilename`(`unit-pathSafety`)、`abortScope`(`unit-abortScope`;主控裁示「中止範圍移至獨立模組並以單元測試涵蓋」,只被 client 引用,故理由為 B 而非 A) |
 | **C 建置輸入** | `mergeSlices`、`checkSlicesHash`、`checkTotalHash`(三者另有 `unit-workerBundles` 之差分測試) |
 | 入口 | `WConverhpServer`、`WConverhpClient` |
 
@@ -1179,7 +1213,7 @@ grep -c "^export" src/*.mjs test/*.mjs | grep -vE ":[01]$"            # 須為�
 grep -n "^export" src/*.mjs test/*.mjs | grep -v "export default"     # 須為空: 該行須為 export default
 ```
 
-**站點數:15(src 13 + test 2)** —— 第十一輪改正 4 檔;其後依 R20 再併入 9 檔,故總數由 23 降為 14;run02 新增 `src/abortScope.mjs`(單一物件 `{ isAbortSignal, genAbortScope }`;client 於全部 import 之後解構)→ 15
+**站點數:15(src 13 + test 2)** —— 第十一輪改正 4 檔;其後依 R20 再併入 9 檔,故總數由 23 降為 14;2026-10-13 新增 `src/abortScope.mjs`(單一物件 `{ isAbortSignal, genAbortScope }`;client 於全部 import 之後解構)→ 15
 
 | 檔 | 原形式 | 現形式 |
 |---|---|---|
@@ -1215,11 +1249,11 @@ for f in src/*.mjs test/*.mjs; do n=$(basename "$f" .mjs); \
   for m in $ms; do [ "$m" = "$n" ] && echo "VIOLATION $f 之檔名與成員 $m 同名"; done; done
 ```
 
-**站點數:15(多成員 5 / 單一匯出 10)** —— 第十一輪依 R20 併入 9 檔後之現況;run02 新增 `abortScope`(多成員)
+**站點數:15(多成員 5 / 單一匯出 10)** —— 第十一輪依 R20 併入 9 檔後之現況;2026-10-13 新增 `abortScope`(多成員)
 
 | 類別 | 檔 | 判定 |
 |---|---|---|
-| 多成員,檔名為集合概念 | `managerMergeSlices`(push/get)、`routeSpec`(六路由之表)、`test/api-axes`(9 個軸成員)、`test/e2e-setup`(7 個設定與工具)、`abortScope`(isAbortSignal / genAbortScope,皆屬「一次呼叫之中止範圍」;run02) | 合規 |
+| 多成員,檔名為集合概念 | `managerMergeSlices`(push/get)、`routeSpec`(六路由之表)、`test/api-axes`(9 個軸成員)、`test/tools/e2e-setup`(8 個設定與工具)、`abortScope`(isAbortSignal / genAbortScope,皆屬「一次呼叫之中止範圍」;2026-10-13) | 合規 |
 | 多成員,**原檔名取自成員** | `responseU8aStream.mjs` → **`responsePacket.mjs`**(responseU8aStream / responseU8aStreamWithError) | **第十一輪改正** |
 
 **後記(同輪,使用者再指出)**:`retryDelay.mjs` 一度依本條改名為 `retryBackoff.mjs`,因它匯出 4 個成員。但使用者接著問「明明只用 `retryDelay`,為何還要提供另外三個」—— **問題的根源不是檔名,是匯出面**。查證:生產程式碼只用 `retryDelay`,三個常數僅出現在註解;唯一取用它們的是單元測試,而其用法為 `retryDelay(1) === baseDelay`,是拿實作比實作,改了常數測試照樣綠。遂改為以規格字面值斷言、三個常數不再匯出,匯出面縮為單一函式,檔名依本條回到 `retryDelay.mjs`。
@@ -1250,7 +1284,7 @@ for f in src/*.mjs test/*.mjs; do n=$(basename "$f" .mjs); \
 | 實例 | 現況 | 處置 |
 |---|---|---|
 | `retryDelay.mjs` 之 `maxDelay` / `nToPeak` / `baseDelay` | 生產程式碼只用 `retryDelay`,三者於 client 內**只出現在註解**;唯一取用者是單元測試 | **不匯出**,降為模組內部常數;匯出面縮為單一函式,檔名依 R22 回到 `retryDelay.mjs` |
-| `test/tools/e2e-setup.mjs` 之 `cleanup` | **零個外部使用者** —— 它在該檔內已由 `globalThis.after` 註冊完畢 | **不匯出** |
+| `test/tools/e2e-setup.mjs` 之 `cleanup` | **零個外部使用者** —— 只由該檔內之 `registerCleanup` 使用(2026-12-24 起;原於模組載入時即以 `globalThis.after` 註冊) | **不匯出** |
 
 而為了那個不該存在的匯出面,還連帶做了兩件多餘的事:把函式包成物件、把檔名改為集合概念。**兩件事都是在遷就一個錯誤的前提。**
 
@@ -1267,15 +1301,15 @@ for f in src/*.mjs test/tools/api-axes.mjs test/tools/e2e-setup.mjs; do \
 grep -B12 "^let r = {" src/managerMergeSlices.mjs src/routeSpec.mjs test/tools/api-axes.mjs test/tools/e2e-setup.mjs | grep -c "^\S*-//"
 ```
 
-**站點數:5 個多成員模組(成員合計 19,全部有外部使用者)** —— run02 新增 `abortScope`(2 成員)
+**站點數:5 個多成員模組(成員合計 19,全部有外部使用者)** —— 2026-10-13 新增 `abortScope`(2 成員)
 
 | 模組 | 匯出成員 | 外部使用者 |
 |---|---|---|
 | `src/managerMergeSlices.mjs` | push、get | server 之 `/ulctr` |
 | `src/routeSpec.mjs` | 單一資料表 | server 六路由查表 |
 | `test/tools/api-axes.mjs` | 9 個軸與工具 | 11 個測試檔 |
-| `test/tools/e2e-setup.mjs` | 6 個(原 7,`cleanup` 已撤) | 3 個 e2e 檔 |
-| `src/abortScope.mjs`(run02) | `isAbortSignal`、`genAbortScope` | client 之 `openCall`(型別檢核 opt.signal、建立每次呼叫之範圍);內部之 `abortReasonOf` 只被 `genAbortScope` 使用,**不匯出**(其補值以 `genAbortScope` 之 `reason()` 於 `unit-abortScope` 測試) |
+| `test/tools/e2e-setup.mjs` | 8 個(`HOST`、`projRoot`、`launchBrowser`、`buildClientBundle`、`writePage`、`startServer`、`collectConsole`,與 2026-12-24 新增之 `registerCleanup`;`cleanup` 不匯出) | 5 個 e2e 檔 |
+| `src/abortScope.mjs`(2026-10-13) | `isAbortSignal`、`genAbortScope` | client 之 `openCall`(型別檢核 opt.signal、建立每次呼叫之範圍);內部之 `abortReasonOf` 只被 `genAbortScope` 使用,**不匯出**(其補值以 `genAbortScope` 之 `reason()` 於 `unit-abortScope` 測試) |
 | `test/tools/funShapes.mjs`(2026-12-03) | `usable`、`unusable`、`counted` | `api-callbackOptions`(三者)、`unit-isCallbackFun`(`usable`、`unusable`);回呼型值之函數形狀軸(R36) |
 
 `responsePacket` 原亦在此列,其後依 R20 併入 server(只被一個檔使用、無獨立單元測試),兩個成員成為 server 之內部函式。
@@ -1288,7 +1322,7 @@ grep -B12 "^let r = {" src/managerMergeSlices.mjs src/routeSpec.mjs test/tools/a
 
 ### R24 測試用 port 一律自集中配發表取得;不得手寫、不得隨機、不得衍生
 
-**狀態:第十一輪新立(2026-09-12,使用者指出);2026-11-05 ch309 輪由「自 8300 起固定配發」改為「作業系統配發」,缺口 0**
+**狀態:第十一輪新立(2026-09-12,使用者指出);2026-11-05 由「自 8300 起固定配發」改為「作業系統配發」,缺口 0**
 
 **規則**:`test/` 下每個測試檔所用之 port,一律經 `test/tools/ports.mjs` 之 `portOf(檔名, i)` 取得;連線失敗用之埠一律用 `reserved.closed`。**不得手寫字面值、不得以 `Math.random` 產生、不得以 `port + 1` 衍生,且不再有任何固定的監聽埠**:`alloc` 只登記每檔「需要幾個」(不登記號碼),號碼由作業系統配發(`listen(0)`)。同一檔需要多台伺服器者,於 `alloc` 宣告數量並以索引取用;配額用盡時 `portOf` 拋錯,不靜默共用。
 
@@ -1301,7 +1335,7 @@ grep -B12 "^let r = {" src/managerMergeSlices.mjs src/routeSpec.mjs test/tools/a
 | 3 處以 `port + 1` / `port + 2` 衍生,未納入任何盤點 | **已存在真實撞號**:`api-clientErrorEvents` 之 8497、8498 與 `api-startupErrors` 寫死者相同,兩檔皆在 `--parallel` 範圍內,僅靠時序僥倖未炸 |
 | `api-executeWithU8a` 佔用套件預設值 8080 | `api-optionsRange` 之「port 非法時須取預設 8080」無法斷言,只能放寬為「建構不拋錯」 |
 
-**2026-11-05 ch309 輪之改動(規格 `dspec/e2e埠與多套件同跑.md` E8;主控裁示:改作業系統配發,不新增依賴)**
+**2026-11-05 之改動(規格 `dspec/e2e埠與多套件同跑.md` E8;主控裁示:改作業系統配發,不新增依賴)**
 
 *為何不再固定*:固定段(原 8300~8392,共 93 個)只保證「本套件內不互撞」,不保證不撞他人。①與 w-highcharts-vue 之 8301~8305 重疊,測試閘為此加 `portGroups` 8301 互斥,兩套件不能同跑;②他套件(或任何程式)占著其中任一埠時,測試要麼 `EADDRINUSE`,要麼**把請求打到別人的服務** —— Windows 允許占用者綁 `127.0.0.1`、`0.0.0.0`、`::`、`::1` 與我們並存綁定,不報錯。修前實測(自建占用者占滿 8300~8392 跑全套):占 `127.0.0.1` → 218 passing／307 failing,被測碼打到占用者 713 次;占 `0.0.0.0` → 234 passing／306 failing,打到 720 次,另有 89 次新連線被測試自己的伺服器(綁 `127.0.0.1`,較具體)搶走。
 
@@ -1318,7 +1352,7 @@ npx mocha test/unit-ports.test.mjs        # 12 案全綠
 站點全集之人工盤點(規格 §5 第 1 項):Grep 工具搜 `localhost:|127\.0\.0\.1:`(目錄 `test/`),命中須全為 `${...}` 衍生(`portOf`/`reserved.*`/實際監聽埠),唯一數字站點為 `unit-ports` 自身之說明。
 `unit-ports` 各案:①登記表(名稱不重複、個數為正整數、每個登記名稱都有測試檔)②`portOf` 對未登記名稱與越界索引拋錯 ③同一行程內不同檔/索引之埠互異、同檔同索引回同一個 ④**埠由作業系統配發**:前一個模組實例的埠仍被占用時,後一個模組實例取得之埠不與之重疊且可綁定(固定編號做不到;以行為證明,不斷言「落在某範圍」,故與作業系統無關)⑤`reserved.closed` 無人監聽、行程內穩定、另一實例於其被占用時取得不同者 ⑥`allocFree` 互異且可綁定、非法 count 拋錯 ⑦認領登錄(已被存活行程認領之埠不得再發;持有者已結束可回收;腳本模式之持有者為父行程)⑧每個會啟動伺服器之測試檔都已登記 ⑨**測試檔不得手寫 port 字面值**(名稱含 port 之賦值、`//任意主機:`、`localhost:`/`127.0.0.1:`/`0.0.0.0:`/`[::1]:` 後綴、`listen`/`connect` 第一引數;允許 1 與 70000,`listen(0` 亦允許但 `port: 0` 不允許;且不得在 `reserved.packageDefault` 上連線或監聽)⑩`ports.mjs` 自身無疑似固定埠之數字字面值。⑨⑩是關鍵 —— 前面只證明「機制是對的」,這兩條才防止有人繞過機制。
 
-**站點數(2026-12-23):70 個登記檔(`alloc`)/ 116 個 port(皆由作業系統配發,無固定號碼)+ 保留值 4 個(8080 期望值、1、70000 不可綁定、`closed` 動態)** —— 登記檔含 run02 於表末新增之 `api-clientAbort`(3)、`api-hostLifecycle`(1)、`e2e-abort`(1);第十二輪新增之 `api-uploadNoListener`(3)、`api-optionsFailClosed`(13)、`api-abortDuringAdmit`(1;2026-12-23 起 2)。ch309 輪起表序不再有意義(不再自 8300 連續配發),新增測試檔於 `alloc` 任意處加一行即可
+**站點數(2026-12-24):79 個登記檔(`alloc`)/ 137 個 port(皆由作業系統配發,無固定號碼)+ 保留值 4 個(8080 期望值、1、70000 不可綁定、`closed` 動態)** —— 登記檔含 2026-10-13 新增之 `api-clientAbort`(3)、`api-hostLifecycle`(1)、`e2e-abort`(1);第十二輪新增之 `api-uploadNoListener`(3)、`api-optionsFailClosed`(13)、`api-abortDuringAdmit`(1;2026-12-23 起 2)。2026-11-05 起表序不再有意義(不再自 8300 連續配發),新增測試檔於 `alloc` 任意處加一行即可
 
 > **第五條之判準須精確**:初版以 `\b8\d{3}\b|\b9\d{3}\b` 掃全檔,把 `timeout: 8000`、`pollUntilSettled(q, 8000, h)` 等**非 port 之數值**全部誤報(20 處)。誤報會使本條淪為雜訊而被繞過,故收窄為只認 port 之語法位置:`port 變數之賦值` / `物件之 port 鍵` / `localhost:` 與 `127.0.0.1:` 之後綴。
 
@@ -1338,11 +1372,11 @@ npx mocha test/unit-ports.test.mjs        # 12 案全綠
 ```bash
 ls test/*.mjs | grep -v "\.test\.mjs$"                       # 須為空: 根目錄只放測試檔
 ls test/*.test.mjs | sed 's|test/||' | grep -vE "^(api|unit|e2e)-"   # 須為空: 每個測試檔都有層級前綴
-ls test/tools/                                                # api-axes.mjs、e2e-setup.mjs、ports.mjs
+ls test/tools/                                                # 須為 12: 軸 api-axes、e2e 設定 e2e-setup、埠 ports 與 portsAlloc、替身 fakeApi 與 funShapes、console 攔截 consoleCapture、子行程伺服器 limitedServer 與 faultServer、負載試驗 loadTrial 與 loadPreload、差分探測 probeDiff
 ```
 機械化保護:`test/unit-ports.test.mjs` 之末兩條(`test 根目錄只得放測試檔`、`測試檔一律以 api- / unit- / e2e- 前綴標明層級`)。
 
-**站點數(2026-12-23):test 根目錄 89 個測試檔 / `test/tools/` 11 個共用檔**(資產目錄 `test/pics/`、`test/_tmp/` 不在此列;run02 +5:`api-clientAbort`、`api-hostLifecycle`、`e2e-abort`、`unit-abortScope`、`unit-hostSideEffects`;第十二輪 +3:`api-uploadNoListener`、`api-optionsFailClosed`、`api-abortDuringAdmit`)
+**站點數(2026-12-24):test 根目錄 98 個測試檔 / `test/tools/` 12 個共用檔**(資產目錄 `test/pics/`、`test/_tmp/` 不在此列;2026-10-13 +5:`api-clientAbort`、`api-hostLifecycle`、`e2e-abort`、`unit-abortScope`、`unit-hostSideEffects`;第十二輪 +3:`api-uploadNoListener`、`api-optionsFailClosed`、`api-abortDuringAdmit`)
 
 > 搬移之連動:54 個測試檔之 import 前綴改為 `./tools/`;`e2e-setup` 自身之 `../src/` 改為 `../../src/`、`projRoot` 之 `..` 改為 `.., ..`;`unit-ports` 之掃描範圍改為「test 根目錄 + tools」—— 只掃根目錄會讓「有人在 fixture 裡寫死 port」整個掉出視野。
 
@@ -1375,9 +1409,9 @@ ls test/tools/                                                # api-axes.mjs、e
 
 ### R26 曝露與存取控制選項有給而無效時須收緊並告知;未給者依預設
 
-**狀態:第十二輪新立並於同輪修正(2026-10-13);2026-12-22(ch1000)加入寫入位置之選項 `pathUploadTemp`,缺口 0**
+**狀態:第十二輪新立並於同輪修正(2026-10-13);2026-12-22加入寫入位置之選項 `pathUploadTemp`;2026-12-24加入 `maxSizeUpload` 與「未設定驗證」之提示,缺口 0**
 
-**規則**:決定「誰可以呼叫本套件之 API」「哪些來源可跨來源讀取回應」「哪些檔案不經授權即公開」「他人上傳之檔案寫到哪裡」之建構選項,**有給(非 undefined、非 null)而無效時,不得退回最寬鬆之預設**,須收緊(拒絕/停用/不提供)並於建構期以一則 error 事件告知;建構子不得因此同步拋出(建構期失敗之通道見 R11)。**未給**者依 JSDoc 之預設(本套件慣例以 null 表示未給)。
+**規則**:決定「誰可以呼叫本套件之 API」「哪些來源可跨來源讀取回應」「哪些檔案不經授權即公開」「他人上傳之檔案寫到哪裡」,以及「預設為不限制之上限」(`maxSizeUpload`)之建構選項,**有給(非 undefined、非 null)而無效時,不得退回最寬鬆之預設**,須收緊(拒絕/停用/不提供)並於建構期以一則 error 事件告知;建構子不得因此同步拋出(建構期失敗之通道見 R11)。**未給**者依 JSDoc 之預設(本套件慣例以 null 表示未給)。
 
 **why**:四個選項原本與數值選項(R4)同一處置 ——「無效取預設」—— 而它們的預設正是最寬鬆之值:`verifyConn` 給錯(`false`、字串、物件)即全部放行;`corsOrigins` 給錯(字串、`[]`、`{}`、`['']`)即 `['*']` 放行任何來源;`useInert` 給錯(環境變數之字串 `'false'`、數值 `0`)即公開整個靜態資料夾(JSDoc 範例之 `pathStaticFiles: '.'` 即專案根目錄);皆 0 則事件 —— 使用端以為擋了/關了,實際沒擋且不留任何訊號。同一道關卡之回傳值本就只認 `=== true`(checkConn),型別判定卻放寬,兩層規則相反。另 `corsOrigins: [123]`、`['*', x]` 與拋錯之 Proxy 型 verifyConn 使建構子同步拋出(違反 R11 之通道)。對標:Express 4.22.2 之 `app.use(非函數)` 於設定時拋 TypeError(`lib/application.js:217`)、hapi 之路由設定驗證、w-serv-webdata 之選填 `methods` 有給而非陣列即拋錯且 null 視同未給(`WServWebdataServerExec.mjs:63-69`)—— 方向皆為 fail-closed;本套件之差異只在通道(事件而非拋錯,R11/A13),且採「照常啟動、API 一律 permission denied + 建構期事件」而非「不啟動」:外部 serverHapi 模式下擋不了宿主,而「路由在、一律拒絕 + 事件」比「路由不存在(宿主回 404)」易察覺。
 
@@ -1385,30 +1419,37 @@ ls test/tools/                                                # api-axes.mjs、e
 
 | 選項 | 未給 | 合法 | 有給而無效 |
 |---|---|---|---|
-| verifyConn | 全部放行 | sync/async 函數(可用性經 `isCallbackFun`,R36) | API 一律 permission denied(靜態檔不經 verifyConn,不受影響)+ 一則事件;async generator 函數與不可讀之值(已撤銷之 Proxy、讀 `Symbol.toStringTag` 即拋)亦屬此 |
+| verifyConn | 全部放行;**建構時提示一次**(2026-12-24,見下方〈未設定驗證之提示〉) | sync/async 函數(可用性經 `isCallbackFun`,R36) | API 一律 permission denied(靜態檔不經 verifyConn,不受影響)+ 一則事件;async generator 函數與不可讀之值(已撤銷之 Proxy、讀 `Symbol.toStringTag` 即拋)亦屬此 |
 | corsOrigins(自建) | `['*']` | `false`、`''`、`[]`(含只有空字串者)→ 停用 CORS 且**不告知**(明示不允許跨來源讀取之合法寫法;否則使用端沒有不帶錯誤事件之寫法);非空字串 `s` → `[s]`;陣列 → 剔除空字串元素後**交 hapi 判定** | 其他型別 → 停用 CORS + 一則事件;hapi 建構時拒絕之陣列(`[123]` 之 TypeError、`['*', x]` 之 assert 等)→ 以停用 CORS 重建 + 一則事件(不在本套件重寫一份 hapi 之規則,A 卷 ③-4、B 卷 ①-4) |
 | corsOrigins(serverHapi) | — | — | 有給即一則事件告知不作用(跨來源政策由外部伺服器決定;使用端之白名單被靜默忽略即「以為擋了」) |
 | useInert(自建) | true | 布林 | 不提供靜態檔 + 一則事件 |
 | pathStaticFiles(自建且提供靜態檔時) | `'dist'` | 非空字串 | 不提供靜態檔 + 一則事件(無從得知使用端要公開哪個資料夾,改公開 dist 即擅自曝露) |
 | pathUploadTemp(2026-12-22) | `'./uploadTemp'` | 非空、非只含空白、不含 NUL 之字串(以 wsemi `chkPath(…, { nonBlank: true })` 判定) | 不建立亦不寫入任何資料夾;`/slc` 與 `/ulctr` 全部 mode 於 `admit` 之後一律以固定訊息 `upload is unavailable` 拒絕(`refuseUpload`;未通過權限者仍只得 permission denied);其他功能不受影響;一則事件。原取預設:位置給錯型別時他人上傳之檔案靜默寫到工作目錄下。逐請求不再發事件(同 verifyConn);以 `reply.param` 回覆而標示 `retryable: false`(只由建構參數決定,不涉及權限、應用端、磁碟、網路;主控 2026-12-22 裁示,對照組見 `api-noRetry`) |
+| maxSizeUpload(2026-12-24) | 不限制單檔大小 | 安全正整數(以 `iseint` 判定,同 `rd.int`;十進位之數字字串亦收而轉為數值,`'0x10'` 等前綴寫法為無效) | `/slc` 與 `/ulctr` 全部 mode 一律以 `upload is unavailable` 拒絕(同 `pathUploadTemp` 之 `refuseUpload`);同時把值換成 `Infinity`,因其後仍參與切片總數之換算,`BigInt`、已撤銷之 Proxy 等留著會使建構子拋錯(違反 R11;`api-hostileValueProbe`);其他功能不受影響;一則事件 `invalid maxSizeUpload: must be a positive integer, all upload requests will be rejected`。與 `sizeMsg` 不同處:`sizeMsg` 之預設本身即上限,取預設不失去保護;本選項之預設為不限,取預設即靜默失去保護 |
+
+**未設定驗證之提示(2026-12-24;規格〈服務端之檢測原則〉D4)**:`verifyConn` 為 undefined 或 null(含鍵名誤拼,如 `verifyconn`)時放行行為不變,建構時經診斷出口 `diag`(R33)以 `warn` 恰提示一次 `[w-conver-hapi] no verification is set, anyone who can connect can use this service; set opt.verifyConn to require it`,安全摘要 `{ fn: 'w-conver-hapi', reason: 'noVerifyConn' }`;有 `opt.funLog` 者只交它。不發 error 事件、不受 `opt.debug` 影響;有給函數者 0 則(刻意公開者給 `() => true`);有給而非函數者只走本條之 error 事件,不另提示。測試:`api-optionsNotice`。
+
+**`opt` 為類別實例或帶繼承屬性者之刻意偏離(2026-12-24)**:wsemi 之 `getOptReader` 與規格〈輸入參數之檢測機制〉V4 只認一般物件之自有屬性(非一般物件整份視為 `{}`)。照做則類別實例內之 `verifyConn` 變成未給而**全部放行**,與本條之方向相反;故一律先以 `get(opt, '<鍵>')` 取值(含繼承),再組成一般物件交給讀取器。本條各選項之存取器拋錯者仍使建構子拋出(不得因讀取失敗而變成未給);執行參數類選項之存取器拋錯者視為無效而取預設(R4)。
 
 「停用 CORS」之真實語意(C 卷 ①-8):交 hapi 之 `routes.cors` 為 `false`,不回 CORS 授權標頭,瀏覽器無法跨來源讀取回應、非簡單請求之預檢失敗而不送出;**伺服器端之存取控制仍由 verifyConn 決定**(簡單請求仍會進 handler)。
 
 **盤點指令**
 ```bash
-grep -n "errsOpt.push(" src/WConverhpServer.mjs               # 須恰 7 處: pathUploadTemp、useInert、pathStaticFiles、verifyConn、corsOrigins(serverHapi 不作用、其他型別、hapi 拒絕)
-grep -n "refuseUpload(reply)" src/WConverhpServer.mjs         # 須恰 2 處: /slc 與 admit 同一行(admit 在前); /ulctr 於 readControl 之後(2026-12-23 起, 本體讀完才回應, R38)
+grep -n "errsOpt.push(" src/WConverhpServer.mjs               # 須恰 8 處: useInert、pathStaticFiles、pathUploadTemp、maxSizeUpload、verifyConn、corsOrigins(serverHapi 不作用、其他型別、hapi 拒絕)
+grep -n "refuseUpload(reply)" src/WConverhpServer.mjs         # 須恰 2 處: /slc 與 admit、refuseOver 同一行(admit 在前, 大小次之); /ulctr 於 readControl 之後(2026-12-23 起, 本體讀完才回應, R38)
+grep -n "noVerifyConn" src/WConverhpServer.mjs                # 須恰 1 處(未設定驗證之提示; 位於 getDiag 之後、error 事件之外)
+grep -n "pickDiagOpt(opt)" src/WConverhpServer.mjs            # 須恰 1 處(debug、funLog 晚於業務各鍵讀取)
 grep -n "for (let msg of errsOpt)" src/WConverhpServer.mjs    # 須恰 1 處, 位於 evEmitDelay 定義之後、路由定義之前(R11 位置鎖)
 grep -n "isCallbackFun(verifyConn)" src/WConverhpServer.mjs   # 須恰 1 處(判定永不拋錯, R36)
 ```
 
-**站點數:5 選項 / 7 告知點(已套 7)**
+**站點數:6 選項 / 8 告知點(已套 8)**
 
 | 刻意不套 | 理由(可挑戰) |
 |---|---|
-| port、sizeSlice、sizeMsg、delayForSlice(R4)、apiName、tokenType | 非曝露/存取控制/寫入位置:無效值取預設不會使未授權者得以呼叫、跨來源讀取或讀到檔案;其中 sizeMsg 之預設本身即記憶體保護上限。是否補「告知」(行為不變)列下一輪(A 卷 ②-7),本輪不擴及 11 個選項與既有選項測試之契約 |
+| port、sizeSlice、sizeMsg、maxNodes、delayForSlice、checkTimeoutMs(R4)、apiName、tokenType | 非曝露/存取控制/寫入位置:無效值取預設不會使未授權者得以呼叫、跨來源讀取或讀到檔案;其中 sizeMsg、maxNodes、checkTimeoutMs 之預設本身即為上限。「告知」之方式 2026-12-24 已定(規格 K3):預設靜默,`opt.debug` 為 `true` 時逐鍵提示(R4) |
 | client 之 `getToken` 有給而非函數(含 async generator 與不可讀者, R36) → 視為不帶 token | 方向本為收緊(不帶憑證);client 依設計無建構期事件通道(`unit-ruleSites` 斷言 client 之 evEmitDelay 為 0);伺服器端關卡若要求 token 即以 permission denied 使其可察覺。JSDoc 已寫明(A 卷 ②-6、B 卷 ②-5;C 卷主張改為每次嘗試失敗,未採) |
-| 選項物件本身為惡意 Proxy(`get(opt, ...)` 即可拋) | 選項由程式設計者給,非請求端可控(R1 之範圍為應用端交出之值) |
+| 選項物件本身為惡意 Proxy(本條各選項之 `get(opt, ...)` 即可拋) | 選項由程式設計者給,非請求端可控(R1 之範圍為應用端交出之值) |
 
 **機械化保護**:`test/api-optionsFailClosed.test.mjs`(pathUploadTemp:13 種無效值 × 建構期恰一則、`/slc` 與 `/ulctr` 全部 mode〔取自軸〕固定訊息、工作目錄下不建立任何資料夾、`/main` 與下載照常;未通過權限者先得 permission denied;未給/合法之對照組;verifyConn:`false` 之伺服器六路由皆 permission(狀態碼取自軸)、handler 0 則、應用端 0 次、建構期 1 則;`null` 對照組;值域十一種無效值(含已撤銷之 Proxy)與五種合法寫法以未啟動之外部 serverHapi + `inject` 驗;useInert/pathStaticFiles 以 `GET /package.json` 驗是否公開 + 合法對照組;corsOrigins 之無效(物件、`[123]`、`['*', x]`)、明示停用(`false`、`[]`、`['']`)、合法寬鬆寫法(單一字串、含空字串之陣列)三組,各以實際請求與預檢之 ACAO 及同源請求驗;serverHapi × corsOrigins 有給之告知)。分辨力:修正前除對照組外全紅(見當輪回報);`['', x]` 之格修正前即綠 —— 為「既有之合法行為不得被收緊誤殺」之對照組(A 卷 ①-4)。
 
@@ -1430,7 +1471,7 @@ grep -n "isCallbackFun(verifyConn)" src/WConverhpServer.mjs   # 須恰 1 處(判
 
 唯一例外:`openCall` 內之 `invalid opt.signal`(型別錯誤時尚無中止範圍,以 `evEmit` 直接發出)。各等待點之判斷(`send` 開頭、重試迴圈、切片迴圈、合併輪詢之 `.then`)**只是提早停工、釋放資源之最佳化,不是正確性之來源**——漏判不構成契約缺陷,只延後資源之釋放。**例外為不可撤銷之副作用前之判斷**(交給瀏覽器下載管理器之 `a.click()` 前、nodejs 落檔之建檔前):入口競速只決定 promise 之結局,擋不住已發生之副作用,故此二處是正確性之一環,以 `unit-ruleSites` 之 R27 位置鎖守住(取 token 之後、`a.click()` 之前判中止;建檔前判中止、建檔後註冊刪除)。
 
-**why**:前端原無「一次公開呼叫」之範圍概念,對外輸出散在各站點直接呼叫。run01 審計之模擬版 v1 把「判中止」手寫在 8 個等待點,獨立複審找出之 4 個缺口全部是「下一個沒被手寫到之站點」:
+**why**:前端原無「一次公開呼叫」之範圍概念,對外輸出散在各站點直接呼叫。審計時之模擬版 v1 把「判中止」手寫在 8 個等待點,獨立複審找出之 4 個缺口全部是「下一個沒被手寫到之站點」:
 
 | 缺口(複審編號) | 機制 |
 |---|---|
@@ -1439,7 +1480,7 @@ grep -n "isCallbackFun(verifyConn)" src/WConverhpServer.mjs   # 須恰 1 處(判
 | 回應已到、續行未執行之窗口內中止 → 以值 resolve、sizeSlice mismatch 仍發、切片回應後仍呼叫進度(R3) | 等待點已過,續行無守門 |
 | 已中止仍呼叫 getToken 一次(R4) | `race(fetchToken())` 先求值 |
 
-逐站點補 `if` 只會在下一個新增之 await 再漏(同一規則手寫 ≥2 處即補丁堆積)。改為兩個擁有者後,上述四格皆由出口與入口競速擋下(`tmp/run01/review/r1_races.v2.out.json`、`tmp/run01/review/r2_browser.v2.out.json`)。
+逐站點補 `if` 只會在下一個新增之 await 再漏(同一規則手寫 ≥2 處即補丁堆積)。改為兩個擁有者後,上述四格皆由出口與入口競速擋下。
 
 **分界(與既有規則)**:
 
@@ -1491,19 +1532,19 @@ grep -nE "new AbortController\(|addEventListener\('abort'" src/WConverhpClient.m
 
 **機械化保護**:`test/unit-ruleSites.test.mjs` 之「R27」(上列之數字與位置鎖:直接 evEmit('error' 只在 openCall 內、console.log 只在 genCallCtx 內、fetchToken 皆經 ctx.callApp、sendDataSlice 於第一次呼叫 cbProgress 前即包裝、client 不得自建 AbortController)、`test/unit-abortScope.test.mjs`(中止範圍之單元)、`test/api-clientAbort.test.mjs`(Node 側之入口 × 中止階段 × 觸發時序 × cbProgress 之行為表,斷言量 `abort()` 返回後含其同步期間)、`test/e2e-abort.test.mjs`(真 Chromium:XHR 中止、blob 下載中止與 `abort()` 期間之進度 flush、下載管理器交出前後)。
 
-**分辨力**:`api-clientAbort` 對 HEAD 之 client(無 opt.signal)與 run01 模擬版 v1(只在等待點判中止)皆紅,見 run02 修正報告。
+**分辨力**:`api-clientAbort` 對 HEAD 之 client(無 opt.signal)與審計時之模擬版 v1(只在等待點判中止)皆紅。
 
-> **run02 使用者視角驗收時發現並修正(2026-10-13)**:以真實呼叫端寫法於 nodejs 下載中途取消,**拒絕當下**不完整檔仍在(10/10;`setImmediate` 後才刪)—— pipeline 之錯誤分支於串流銷毀、寫入 fd 關閉之後才執行。原測試於拒絕後等 500ms 才查,量不到「拒絕當下」(與 run01 之「settle 之後」代替「abort 之後」同型,經驗 E3b 之第五次)。且「取消後立刻重新下載同一檔」時,晚到之刪除可刪到新檔、晚到之建檔(標頭已到時中止,續行仍進落檔)可截斷新檔。修法見上表「nodejs 落檔」列;`api-clientAbort` 之 D1、T1 改於拒絕當下查(修正前紅、修正後綠),另增「標頭已到時中止後立即重下載同一檔」一格(修正前亦綠:本機時序下舊呼叫之建檔與刪檔皆早於新下載建檔,只作回歸守門);`unit-ruleSites` 之 R27 鎖「建檔前判中止、建檔後註冊」之位置。
+> **使用者視角驗收時發現並修正(2026-10-13)**:以真實呼叫端寫法於 nodejs 下載中途取消,**拒絕當下**不完整檔仍在(10/10;`setImmediate` 後才刪)—— pipeline 之錯誤分支於串流銷毀、寫入 fd 關閉之後才執行。原測試於拒絕後等 500ms 才查,量不到「拒絕當下」(與審計時之「settle 之後」代替「abort 之後」同型,經驗 E3b 之第五次)。且「取消後立刻重新下載同一檔」時,晚到之刪除可刪到新檔、晚到之建檔(標頭已到時中止,續行仍進落檔)可截斷新檔。修法見上表「nodejs 落檔」列;`api-clientAbort` 之 D1、T1 改於拒絕當下查(修正前紅、修正後綠),另增「標頭已到時中止後立即重下載同一檔」一格(修正前亦綠:本機時序下舊呼叫之建檔與刪檔皆早於新下載建檔,只作回歸守門);`unit-ruleSites` 之 R27 鎖「建檔前判中止、建檔後註冊」之位置。
 
 ---
 
 ### R28 測試建構伺服器一律給 pathUploadTemp(落 test/_tmp/<案名>/),測完即刪;不得取預設值而於 repo 根建立 uploadTemp/
 
-**狀態:2026-10-13 新立(run02 Q6、run03),缺口 0**
+**狀態:2026-10-13 新立,缺口 0**
 
 **規則**:`test/` 下凡建構伺服器之處(`new WConverhpServer(`、`test/tools/e2e-setup.mjs` 之 `startServer(` 呼叫端;含子行程碼字串內者)一律給 `pathUploadTemp`,其值落在 `test/_tmp/<案名>/`(或其下),並由該測試檔之 `after` 刪除。只上傳不到檔案之測試亦同 —— 建構伺服器即建立該資料夾。
 
-**why**:伺服器之 `pathUploadTemp` 預設為 `./uploadTemp`,測試以 repo 根為 cwd,故取預設者一律於 repo 根建立 `uploadTemp/`(全域規範 §16.4:測試中介資料一律落 `test/_tmp/<案名>/`,測完即刪)。run02 盤點:`api-uploadLargeFile` 取預設且其應用端只刪合併檔與 `.done`,合併查詢之結果檔(`.ro`)每跑一次留一個,自 2026-09-08 起累積 117 個;另 8 檔(`api-downloadLargeFile`、`api-downloadVariants`、`api-executeError`、`api-executeProgress`、`api-executeWithFile`、`api-executeWithU8a`、`e2e-download`、`e2e-execute`)不上傳,只是每次重建 repo 根之空資料夾。逐檔各自手寫路徑沒有問題,問題是**新增測試時忘了給**也不會有任何訊號 —— 故以機械鎖補上訊號。
+**why**:伺服器之 `pathUploadTemp` 預設為 `./uploadTemp`,測試以 repo 根為 cwd,故取預設者一律於 repo 根建立 `uploadTemp/`(全域規範 §16.4:測試中介資料一律落 `test/_tmp/<案名>/`,測完即刪)。2026-10-13 盤點:`api-uploadLargeFile` 取預設且其應用端只刪合併檔與 `.done`,合併查詢之結果檔(`.ro`)每跑一次留一個,自 2026-09-08 起累積 117 個;另 8 檔(`api-downloadLargeFile`、`api-downloadVariants`、`api-executeError`、`api-executeProgress`、`api-executeWithFile`、`api-executeWithU8a`、`e2e-download`、`e2e-execute`)不上傳,只是每次重建 repo 根之空資料夾。逐檔各自手寫路徑沒有問題,問題是**新增測試時忘了給**也不會有任何訊號 —— 故以機械鎖補上訊號。
 
 **盤點指令**
 ```bash
@@ -1512,26 +1553,26 @@ npx mocha --no-parallel test/unit-ruleSites.test.mjs --grep R28 --timeout 60000
 ```
 跑完 `npm test` 後之端到端判準:repo 根無 `uploadTemp/`(若有,即有站點取預設或有人手動跑 `srv.mjs`)、`test/_tmp/` 為空。
 
-**站點數:73 個建構站點(`test/tools/e2e-setup.mjs` 之轉交定義不計),皆給 pathUploadTemp**(2026-10-13 盤點)
+**站點數:124 個建構站點(`test/tools/e2e-setup.mjs` 之轉交定義不計),皆給 pathUploadTemp**(2026-12-24 重測;下表為 2026-10-13 盤點之 73 個)
 
 | 類別 | 站點 | 狀態 |
 |---|---|---|
-| 直接寫在參數物件內 | 其餘 61 個 | 已套(原即如此,或 run02 Q6 ① 補 after) |
-| 參數為 `opt` 識別字(同檔 `let opt = { ... }`) | `api-uploadLargeFile`(run02 Q6 ②)、`api-uploadVariants`(原即如此)、`api-downloadLargeFile`、`api-downloadVariants`、`api-executeError`、`api-executeProgress`、`api-executeWithFile`、`api-executeWithU8a`(run03) | 已套 |
-| `startServer(` 呼叫端 | `e2e-upload`、`e2e-abort`(原即如此)、`e2e-download`、`e2e-execute`(run03) | 已套 |
+| 直接寫在參數物件內 | 其餘 61 個 | 已套(原即如此,或同日補 after) |
+| 參數為 `opt` 識別字(同檔 `let opt = { ... }`) | `api-uploadLargeFile`(同日改正)、`api-uploadVariants`(原即如此)、`api-downloadLargeFile`、`api-downloadVariants`、`api-executeError`、`api-executeProgress`、`api-executeWithFile`、`api-executeWithU8a`(同日改正) | 已套 |
+| `startServer(` 呼叫端 | `e2e-upload`、`e2e-abort`(原即如此)、`e2e-download`、`e2e-execute`(同日改正) | 已套 |
 | 轉交定義 | `test/tools/e2e-setup.mjs` 之 `new WConverhpServer({ pathStaticFiles: '.', ...opt })` | 刻意不計:值由呼叫端給,呼叫端皆在本掃描內 |
 
-**不在本條**:`srv.mjs`(repo 根之手動示範伺服器)取預設 `./uploadTemp` —— 非測試,為開發者手動操作 `web.html` 之用,其產物不可歸因於測試(run02 Q6 ④ 保留之 3 個 `.ro` 即此來源)。
+**不在本條**:`srv.mjs`(repo 根之手動示範伺服器)取預設 `./uploadTemp` —— 非測試,為開發者手動操作 `web.html` 之用,其產物不可歸因於測試(其所留之 3 個 `.ro` 即此來源)。
 
 **機械化保護**:`test/unit-ruleSites.test.mjs` 之「R28」(掃 `test/*.mjs` 與 `test/tools/*.mjs` 剝註解後之每個建構站點,參數為識別字者解析同檔內最近之 `let <識別字> = {...}`;站點數 < 70 即判掃描失效)。
 
-**分辨力**:把任一站點之 `pathUploadTemp` 拿掉即紅(run03 實測,見 run03 修正報告)。
+**分辨力**:把任一站點之 `pathUploadTemp` 拿掉即紅(已實測)。
 
 ---
 
 ### R29 一次嘗試之結局不得以外來值之形狀判定;不需重試以自建包裝之參照識別;成功須以肯定式證明
 
-**狀態:2026-10-14 新立並套用(審計 run01 → 修正 run02,主控裁示 1–4),缺口 0**
+**狀態:2026-10-14 新立並套用(審計與其修正,主控裁示 1–4);2026-12-24加入第 6 點,缺口 0**
 
 **規則**:client 判定「一次嘗試之結局」(成功或失敗、是否重試、交出何值)時:
 
@@ -1540,8 +1581,14 @@ npx mocha --no-parallel test/unit-ruleSites.test.mjs --grep R28 --timeout 60000
 3. **讀取外來值之型別或屬性(`instanceof`、`get`)一律在 try 內**;讀不出者視為非 Error 而**原樣交出**(惡意值原樣,其讀取由監聽器與呼叫端自行負責)。
 4. **成功須以肯定式證明是本套件之回應**:封包路由以嚴格解碼與協定鍵;串流下載以本套件之下載標頭(`Content-Disposition`)。不得以「沒看到錯誤標記」判成功。
 5. **請求之狀態碼判定以本套件之 `validateStatus` 為準**(明給於請求組態),不取宿主之 `axios.defaults`。
+6. **上傳輸入已無法讀取者不重試**(2026-12-24;主控裁定之例外,涉及磁碟狀態):雜湊計算失敗者(既有),以及切片送出失敗而當下實際試讀該片讀不到者。判定以**試讀之結果**為證,不以錯誤訊息之文字或錯誤碼推測:
+   - 試讀之條件全部成立才做:本次請求為切片、送出之資料為 `Blob`、錯誤為 `axios.isAxiosError` 為真者、沒有 `response`、尚未中止。HTTP 413 之判定在前。
+   - 讀得到 → 即為網路之失敗,原錯誤照舊進重試(次數、事件、訊息、退避皆不變);讀不到 → 以讀取之錯誤經 `wrapNoRetry` 於來源標示。
+   - 試讀經 `ctx.scope.race`:試讀中被中止者以中止之 reason 拒絕、0 則(R27)。
+   - **取捨**:檔案只是短暫被鎖住者亦不再重試,與雜湊計算失敗之處置一致。
+   - **偵測不到者**:同長改寫且修改時間亦未變,瀏覽器與 Node 皆視為未改動而照常讀取;由伺服端合併後之雜湊核對擋下(既有行為)。
 
-**why**(審計 run01,`tmp/cancelled-全盤.md` 48 列 432 格):`callApi` 以 `pmConvertResolve` 分類嘗試結果 —— 應用端或 getToken 以 `{reason:'cancelled',…}` 拒絕即以 `''` 結束、0 則、不重試(execute、upload 去重、upload 合併之事件、全部 8 條經 send 之 getToken 路徑、瀏覽器同;failTwice 以取消形狀實作即破);惡意之 getToken 拒絕值使其 `.catch` 內讀 `reason` 拋錯 → 呼叫永不 settle + 未處理之 rejection(Node 行程結束);`isNoRetry` 以 `get(msg,'response.status') === 413` 對任意失敗值判不重試;下載以「沒有 `Return-Type: error`」判成功 → 網址誤指 SPA 主機時把 HTML 存成檔並 resolve;宿主 `axios.defaults.validateStatus = () => true` 時 404 下載被當成功落檔。既有 492 條測試無一能分辨上述任一格 —— 本條為「沒有規則、沒有軸」之補位(形狀軸見 R8)。
+**why**(審計:48 列 432 格):`callApi` 以 `pmConvertResolve` 分類嘗試結果 —— 應用端或 getToken 以 `{reason:'cancelled',…}` 拒絕即以 `''` 結束、0 則、不重試(execute、upload 去重、upload 合併之事件、全部 8 條經 send 之 getToken 路徑、瀏覽器同;failTwice 以取消形狀實作即破);惡意之 getToken 拒絕值使其 `.catch` 內讀 `reason` 拋錯 → 呼叫永不 settle + 未處理之 rejection(Node 行程結束);`isNoRetry` 以 `get(msg,'response.status') === 413` 對任意失敗值判不重試;下載以「沒有 `Return-Type: error`」判成功 → 網址誤指 SPA 主機時把 HTML 存成檔並 resolve;宿主 `axios.defaults.validateStatus = () => true` 時 404 下載被當成功落檔。既有 492 條測試無一能分辨上述任一格 —— 本條為「沒有規則、沒有軸」之補位(形狀軸見 R8)。
 
 **對標**:axios 之 `isCancel` 只認其自建錯誤上之命名空間旗標 `__CANCEL__`;p-retry 之不重試以自己之類別 `instanceof AbortError` 判;axios-retry 之重試判定只讀 AxiosError 之 `code`/`response.status`/`config.method`、不讀回應本體;WHATWG 之中止以呼叫端自己之 signal 判。本套件之重試原則(CLAUDE.md:預設重試,例外須可證明)比 p-retry 更嚴,故例外只能以自建物件之參照識別。
 
@@ -1551,11 +1598,13 @@ git grep -n "pmConvertResolve\|pm2resolve" -- src/WConverhpClient.mjs   # 剝註
 git grep -n "response\.status'" -- src/WConverhpClient.mjs              # 須為 1: callApiCore 之 axios 失敗處, 同一運算式含 axios.isAxiosError(帶結尾引號: 不帶時另命中 classifyFailure 之 response.statusText 與 2 行註解, 2026-10-14 重掃更正)
 git grep -n "noRetrySet" -- src/WConverhpClient.mjs                     # 不需重試之唯一識別(定義、wrapNoRetry 之 add、isNoRetry 與 unwrapNoRetry 之 has)
 git grep -n "content-disposition" -- src/WConverhpClient.mjs            # downloadStream: 先證明有本套件之下載標頭, 才解檔名與落檔
+git grep -n "dd.arrayBuffer()" -- src/WConverhpClient.mjs               # 須為 1: callApiCore 之 axios 失敗處(試讀切片), 位於 413 判定之後
+git grep -n ": new Blob(\[inp\])" -- src/WConverhpClient.mjs           # 須為 1: calcHash 只對非 Blob 者包裝(已是 Blob、File 者直接交 getFileXxHash)
 git grep -n "validateStatus:" -- src/WConverhpClient.mjs                # 須為 1: send 之請求組態(帶冒號: 不帶時另命中 JSDoc @returns 之說明, 2026-10-14 重掃更正)
 npx mocha --no-parallel test/unit-ruleSites.test.mjs --grep R29 --timeout 60000
 ```
 
-**站點數:判定站點 6(已套 6)+ 刻意不套 3**(2026-10-14 盤點)
+**站點數:判定站點 8(已套 8)+ 刻意不套 3**(2026-10-14 盤點 6;2026-12-24 +2)
 
 | # | 站點 | 判定之內容 | 狀態 |
 |---|---|---|---|
@@ -1565,11 +1614,13 @@ npx mocha --no-parallel test/unit-ruleSites.test.mjs --grep R29 --timeout 60000
 | 4 | `classifyFailure` | 本地 Error → 訊息;其餘(含 `instanceof` 讀不出者)原樣 | 已套 |
 | 5 | `downloadStream` | 成功之肯定式判定(`Content-Disposition`) | 已套 |
 | 6 | `send` 之請求組態 | `validateStatus` 明給(2xx 為成功) | 已套 |
+| 7 | `callApiCore` 之 axios 失敗處(413 之後) | 切片送出失敗而無回應者之試讀 → 讀不到即不需重試 | 已套(2026-12-24):原依 `retryUpload` 重試至次數用盡,訊息為網路錯誤 |
+| 8 | `calcHash` | 輸入已是 Blob(含 File)者直接交 `getFileXxHash`,不再包一層 | 已套(2026-12-24):瀏覽器內選檔後檔案消失而頁面未讀過其大小者,`new Blob([file])` 之大小為 0 而讀取成功,整個上傳以 0 位元組完成並回報成功;直接交出者由 wsemi(1.9.125 起)實際讀一次而拒絕。成功須以肯定式證明(第 4 點)之同型 |
 | — | `executeCore` 之成功殼檢查、`checkMerging` 之 `res.state`、`sendDataSlice` 之 `resUpCkt` 欄位 | 檢視者為伺服器自建之協定殼(非外來值);其異常形狀與配對伺服器不可達(全盤 r38、r39) | 刻意不套 |
 | — | 伺服端 `checkConn` 之 `ispm(m)` | JSDoc 明載 verifyConn「可為sync或async函數…回傳其他值…不通過」,thenable 屬其他值(全盤 §2.3) | 刻意不套 |
 | — | 下載管理器導覽前之 getToken 失敗(`downloadBrowser`) | 刻意為入口失敗(`getToken error: <訊息>`、一則、不重試;R13 #4b),值經 `getErrorMessage`(全域不拋) | 刻意不套 |
 
-**機械化保護**:`test/unit-ruleSites.test.mjs` 之「R29」(位置鎖:不得 import `pmConvertResolve`/`pm2resolve`;`response.status` 只在 axios 失敗處且經 `axios.isAxiosError`;`isNoRetry`/`unwrapNoRetry` 只以 `noRetrySet.has`;`downloadStream` 先驗下載標頭;`validateStatus` 明給;伺服端 `canonProtocolValue` 不用 `isfun`)、`test/api-clientOutcomeShapes.test.mjs`(行為表:形狀軸 × 來源 × 路徑、序列、惡意值、codec 後之形狀、非本套件之 2xx 回應、宿主 validateStatus、雜湊失敗)、`test/api-noRetry.test.mjs`(413 形狀之對照組)、`test/api-hostileErrorValues.test.mjs`(伺服端拒絕值之惡意值)、`test/api-clientToken.test.mjs`(thenable)、`test/api-clientAbort.test.mjs`(中止 reason 為取消形狀、A5)。
+**機械化保護**:`test/unit-ruleSites.test.mjs` 之「R29」(位置鎖:不得 import `pmConvertResolve`/`pm2resolve`;`response.status` 只在 axios 失敗處且經 `axios.isAxiosError`;`isNoRetry`/`unwrapNoRetry` 只以 `noRetrySet.has`;`downloadStream` 先驗下載標頭;`validateStatus` 明給;伺服端 `canonProtocolValue` 不用 `isfun`)、`test/api-clientOutcomeShapes.test.mjs`(行為表:形狀軸 × 來源 × 路徑、序列、惡意值、codec 後之形狀、非本套件之 2xx 回應、宿主 validateStatus、雜湊失敗)、`test/api-noRetry.test.mjs`(413 形狀之對照組)、`test/api-hostileErrorValues.test.mjs`(伺服端拒絕值之惡意值)、`test/api-clientToken.test.mjs`(thenable)、`test/api-clientAbort.test.mjs`(中止 reason 為取消形狀、A5)、`test/api-uploadUnreadable.test.mjs` 與 `test/e2e-upload.test.mjs`(第 6 點與站點 7、8:刪除、清空、縮短、增長、同長改寫五種;讀得到者之重試不變;試讀中中止;切片全數送完後才刪檔仍成功)。
 
 **分辨力**(2026-10-14 實測):新增與修改之測試 26 條中,修前 **23 條紅**(api/unit 於 src 仍為 HEAD 時直接跑;e2e 以 `git show HEAD:src/*` 之 repo 副本跑,因 e2e 自 src 打包)—— `api-clientOutcomeShapes` 11/12(對照組綠)、`api-executeError` 1、`api-noRetry` 1、`api-clientToken` 1、`api-hostileErrorValues` 2、`unit-ruleSites` 3(R5 總量、R27 錨點、R29)、`api-clientAbort` 之 A5 1、e2e 3(`e2e-execute` 2、`e2e-download` 1);修前即綠之 3 條為守門(新檔之對照組、C5 之取消形狀 reason、帳本須涵蓋 R29)。修後 `npm test` **512 passing / 0 failing**(基準 492 + 新增 20;`node toolg/gDistRollup.mjs` 重建前後各一次)。
 
@@ -1591,7 +1642,7 @@ npx mocha --no-parallel test/unit-ruleSites.test.mjs --grep R29 --timeout 60000
 
 **why**:`before` 啟動伺服器後 `await delay(600～1200)` 為 45 檔之同一樣式——高負載下啟動慢於等待即整檔失敗;直接 C 案以 `delay(N)` 當收尾之同步點(fd 關閉、刪檔、事件),負載下收尾較晚即誤失敗。計時器與 I/O 同在一個事件迴圈而互相抵銷,故單純 CPU 壓力常不誤失敗(規格 P7、`sgud/state/state.md` 負載試驗之誠實陳述),但事件同步消除了「固定時刻」假設。
 
-**對標**:wsemi `waitFun`/`domDetect` 等(`opt.onTrace`,wsemi-run06～09);Node `net.Server` 的 `'listening'` 事件、hapi `server.start()` 之 promise;Playwright 以條件偵測等待而非固定 `waitForTimeout`。
+**對標**:wsemi `waitFun`/`domDetect` 等(`opt.onTrace`);Node `net.Server` 的 `'listening'` 事件、hapi `server.start()` 之 promise;Playwright 以條件偵測等待而非固定 `waitForTimeout`。
 
 **盤點指令**
 ```bash
@@ -1623,7 +1674,7 @@ npx mocha --no-parallel test/api-serverReady.test.mjs test/api-clientTrace.test.
 
 ### R31 Chromium 系瀏覽器之啟動一律經 w-playwright;本套件不直接依賴 `playwright`／`playwright-core`
 
-**狀態:2026-11-13 新立並套用(pm-cvh 輪;排程第 442 項遷移輪,設計 §5.1、§8.4;對應 w-playwright 帳本 R-PW-ONLY、R-PW-WIRING),缺口 0**〔狀態細節見 `sgud/state/state.md`〕
+**狀態:2026-11-13 新立並套用(設計 §5.1、§8.4;對應 w-playwright 帳本 R-PW-ONLY、R-PW-WIRING),缺口 0**〔狀態細節見 `sgud/state/state.md`〕
 
 **規則**:
 
@@ -1652,7 +1703,7 @@ rg -n --glob '*.{mjs,js}' "(from\s+|import\(\s*|require\(\s*)['\"\`]playwright(-
 
 ### R32 不可讀之值須由探針明確判定,不得倚賴 wsemi 判斷函數是否拋錯
 
-**狀態:2026-11-19 新立並套用(cvh492i 輪;wsemi 1.9.69 第 8 批——判斷函數對已撤銷之 Proxy、讀 `Symbol.toStringTag` 即拋錯等物件不再拋錯而回 `false`〔dspec C2「判斷函數回布林」〕,且只收原始值〔W-20,包裝物件為 `false`〕),缺口 0**〔狀態細節見 `sgud/state/state.md`〕
+**狀態:2026-11-19 新立並套用(wsemi 1.9.69 第 8 批——判斷函數對已撤銷之 Proxy、讀 `Symbol.toStringTag` 即拋錯等物件不再拋錯而回 `false`〔dspec C2「判斷函數回布林」〕,且只收原始值〔W-20,包裝物件為 `false`〕),缺口 0**〔狀態細節見 `sgud/state/state.md`〕
 
 **規則**:
 
@@ -1676,7 +1727,7 @@ rg -n "probeReadable\(" src
 rg -n "obj2u8arr\([^)]*returnWithStateAndMsg" src
 # ③ 三個序列化站點各恰一次經 encodeStrict: 須 server 1、client 1、managerMergeSlices 1
 rg -c "encodeStrict\(" src/WConverhpServer.mjs src/WConverhpClient.mjs src/managerMergeSlices.mjs
-# ④ 判斷函數呼叫之全集(程式碼行,不含註解行): 2026-11-19 為 98, 逐行歸類見下表(新增一行即須歸類); 2026-11-24 為 103(R33 新增 5 行皆為 C 類: server 之 `drainWorkerDiag` 3 行〔worker 自產記錄〕、`responseU8aStreamWithError` 之 `opt.diag` 1 行、managerMergeSlices 之 `diagOf` 1 行〔套件內部傳入之函數〕); 2026-12-03 為 101(R36: `verifyConn`、`getToken`、`wrapProgress` 之 `cbProgress` 改經 `isCallbackFun` −3, `isCallbackFun.mjs` 內之 `isfun` +1; `destroyStreamRead` 之行數不變)
+# ④ 判斷函數呼叫之全集(程式碼行,不含註解行): 2026-11-19 為 98, 逐行歸類見下表(新增一行即須歸類); 2026-11-24 為 103(R33 新增 5 行皆為 C 類: server 之 `drainWorkerDiag` 3 行〔worker 自產記錄〕、`responseU8aStreamWithError` 之 `opt.diag` 1 行、managerMergeSlices 之 `diagOf` 1 行〔套件內部傳入之函數〕); 2026-12-03 為 101(R36: `verifyConn`、`getToken`、`wrapProgress` 之 `cbProgress` 改經 `isCallbackFun` −3, `isCallbackFun.mjs` 內之 `isfun` +1; `destroyStreamRead` 之行數不變); 2026-12-24 為 95(R4: 伺服端選項改經 `rd.int`、切片序號與總數改經 `parseCount`、`fileSize` 改經 `iseint` 而減少; R38 之 `extMiss` 之 `isestr(req.path)` +1, 為 C 類〔hapi 之 req〕)
 rg -n "^\s*[^/\s*].*\b(isobj|iseobj|isarr|isstr|isestr|isfun|ispm|isbol|isp0int|ispint|isWindow|haskey)\(" src --glob "*.mjs"
 ```
 
@@ -1724,7 +1775,7 @@ A 類之下游判斷函數呼叫(皆位於上列探針之後,或消費其結果,
 
 ### R33 診斷輸出(console)經單一出口 `diag`(wsemi 之 `getDiag`);預設只輸出固定詞彙與安全摘要,不輸出資料值
 
-**狀態:2026-11-24 新立並套用(tcv1 輪;排程第 605 項 w-conver-hapi 部分),缺口 0**〔依跨套件規格 `dspec/診斷輸出與遮罩.md` D1、D2、D4;狀態細節見 `sgud/state/state.md`〕。取代 R16(原樣傾印原始值)
+**狀態:2026-11-24 新立並套用,缺口 0**〔依跨套件規格 `dspec/診斷輸出與遮罩.md` D1、D2、D4;狀態細節見 `sgud/state/state.md`〕。取代 R16(原樣傾印原始值)
 
 **規則**:
 
@@ -1763,28 +1814,28 @@ A 類之下游判斷函數呼叫(皆位於上列探針之後,或消費其結果,
 ```bash
 # ① src 內(扣註解)不得直接呼叫 console: 權威判定在 unit-ruleSites 之 R33(逐檔 stripCode); 裸跑會含 JSDoc 範例與註解內字樣
 git grep -nE "console\.\w+\(" -- "src/*.mjs" | grep -vE "^\S+:[0-9]+:\s*(//|\*)"
-# ② 診斷呼叫站點全集: client ctx.log 4、server diag 12 + dg 1、managerMergeSlices dg 6、worker diags.push(genDiagRec( 4
+# ② 診斷呼叫站點全集: client ctx.log 4、server diag 14 + dg 1、managerMergeSlices dg 6、worker diags.push(genDiagRec( 4
 git grep -nE "(^|[^.\w])(diag|dg|ctx\.log)\(" -- src/WConverhpClient.mjs src/WConverhpServer.mjs src/managerMergeSlices.mjs
 git grep -nE "diags\.push\(genDiagRec\(" -- src/checkTotalHash.mjs
 # ③ 出口之建立: client 1、server 2(模組層 1 + 實例 1)、managerMergeSlices 1
 git grep -cE "getDiag\(" -- src/WConverhpClient.mjs src/WConverhpServer.mjs src/managerMergeSlices.mjs
 ```
 
-**站點全集**(2026-11-24;2026-12-22 重測,伺服端與合併佇列各 +1:刪除暫存檔失敗之記錄)
+**站點全集**(2026-11-24;2026-12-22 重測,伺服端與合併佇列各 +1:刪除暫存檔失敗之記錄;2026-12-24 伺服端 +2:未設定驗證之提示、切片接收時未預期之例外)
 
 | 擁有者 | 站點 | 判定 |
 |---|---|---|
 | `WConverhpClient.mjs` | `ctx.log` 4 呼叫:`wait…`、`retry n=…`(固定詞彙,**留**,字樣不變)、`msg is not an effective object`、`invalid msg.output`(原印回應值,**改**為形狀) | 已套 4/4 |
-| `WConverhpServer.mjs` | `diag` 12:`invalid corsOrigins`、`listener of event[…] error`、`verifyConn error for apiType[…]`、`drainWorkerDiag`(worker 記錄)、`apiMain req.payload err`、`/slc remove temp`、`/slc streamWrite`、`/slc req.payload`、`Server running at`、`register routes error`、`start server error`、`stop server error`;`dg` 1(`responseU8aStreamWithError` 不可達退路) | 已套 13/13 |
+| `WConverhpServer.mjs` | `diag` 14:`no verification is set…`(固定詞彙)、`invalid corsOrigins`、`listener of event[…] error`、`verifyConn error for apiType[…]`、`drainWorkerDiag`(worker 記錄)、`apiMain req.payload err`、`/slc remove temp`、`/slc streamWrite`、`/slc req.payload`、`/slc receive`、`Server running at`、`register routes error`、`start server error`、`stop server error`;`dg` 1(`responseU8aStreamWithError` 不可達退路) | 已套 15/15 |
 | `managerMergeSlices.mjs` | `dg` 6:`can not write .error file` ×2、`merge slices error`、`can not remove .merging file`、`merge queue: non-fatal error`、`invalid queueId` | 已套 6/6 |
 | `checkTotalHash.mjs`(worker) | `diags.push(genDiagRec(` 4:statSync 整檔、雜湊、statSync 逐檔、略過之檔 | 已套 4/4 |
 | 刻意不改 | `src/checkSlicesHash.mjs`、`mergeSlices.mjs`、其餘 `src/*.mjs`:無 console | — |
 
-**機械化保護**:`test/unit-ruleSites.test.mjs` 之 R33(逐檔 stripCode 後 0 個 console 呼叫;各擁有者之診斷呼叫站點數鎖;**每個呼叫之引數形狀正規式**:第一引數為字面標籤、第二引數只可為 `undefined`/`diag.brief(變數)`/`{ ...diag.brief(err), chunkNo, chunkTotal }`/`{ msgShape: getDiagShape(變數) }`、原始值只可在第三引數之惰性細節;`getDiag` 呼叫次數;`pickDiagOpt` 與 `...optDiag` 併入;`mmg.push`/`mmg.get`/`responseU8aStreamWithError` 皆帶實例 `diag`;worker 之 4 站與 `r.diag`、`drainWorkerDiag` 於 `internal`、`delete out.diag`)、`test/api-consoleNoValues.test.mjs`(24 案:前端 9〔回應形狀不合、非有效物件三形狀、重試字樣、funLog、logDetail、funLog 拋錯與 rejected、error 監聽器拋錯之 wsemi 通報、中止後診斷不輸出〔`onTrace` 於 `retry` 事件內中止〕、選項為拋錯之 getter〕+ 伺服端 15〔監聽器、verifyConn、corsOrigins 與啟動訊息、queueId、`/main` 中斷、`/slc` 中斷與寫入失敗、worker 與合併佇列、worker 內真實 `ENOENT`〔指向不存在目標之 junction〕、啟動失敗/路由註冊/停止失敗、funLog 伺服器、funLog 之啟動訊息、logDetail 伺服器、無 error 監聽器時 wsemi 之通報、選項為拋錯之 getter〕,觀察面含 `process.stdout/stderr.write`)、`test/unit-consoleDiag.test.mjs`(10 案:`pickDiagOpt`、`checkTotalHash` 之記錄、`managerMergeSlices` 之預設出口與寫 `.error` 檔失敗兩處)、`test/e2e-consoleNoValues.test.mjs`(7 案,真 Chromium:打包後之瀏覽器 console 實際收到之訊息; 2026-11-24 tcv1b 輪依 e2e 技能重寫——伺服器經共用層 `startServer`、後端為跨來源之假後端〔`test/tools/fakeApi.mjs`〕、console 以各引數之 `jsonValue()` 判定〔`collectConsole`〕、含非有效物件／`logDetail`／error 監聽器拋錯〔預設與 `funLog`〕之變體案)。**分辨力**(2026-11-24):修前(HEAD 之 src + 新測試,鏡像根)api 24 案中 20 紅〔4 案為修前即綠之對照:重試字樣不變、funLog 拋錯或 rejected、前後端選項為拋錯 getter 各 1〕、真 Chromium 7 案中 5 紅〔2 案為對照:重試字樣不變、error 監聽器拋錯之預設通報不變;tcv1b 重寫後之案數,原 3 案為 2 紅〕(`invalid msg.output {func: f, note: CANARY-RESP-NOTE, token: CANARY-RESP-TOKEN}` 實見於瀏覽器 console)、`unit-consoleDiag` 因缺 `src/diagOpt.mjs` 無法載入、`unit-ruleSites` 2 紅(R27、R33);變異 37 項(前端 8、伺服端 19、合併佇列 6、worker 4)**37／37 擊殺**(36 項為行為測試、1 項〔`responseU8aStreamWithError` 之不可達退路,S19〕僅站點鎖;首輪存活 3 項〔C3、C8、S18〕與 2 項僅站點鎖〔G5、S19〕經補測試後 C3、C8、S18、G5 轉由行為測試擊殺),每項以 sha256 回驗已還原;詳見 `sgud/state/state.md`。
+**機械化保護**:`test/unit-ruleSites.test.mjs` 之 R33(逐檔 stripCode 後 0 個 console 呼叫;各擁有者之診斷呼叫站點數鎖;**每個呼叫之引數形狀正規式**:第一引數為字面標籤、第二引數只可為 `undefined`/`diag.brief(變數)`/`{ ...diag.brief(err), chunkNo, chunkTotal }`/`{ msgShape: getDiagShape(變數) }`、原始值只可在第三引數之惰性細節;`getDiag` 呼叫次數;`pickDiagOpt` 與 `...optDiag` 併入;`mmg.push`/`mmg.get`/`responseU8aStreamWithError` 皆帶實例 `diag`;worker 之 4 站與 `r.diag`、`drainWorkerDiag` 於 `internal`、`delete out.diag`)、`test/api-consoleNoValues.test.mjs`(24 案:前端 9〔回應形狀不合、非有效物件三形狀、重試字樣、funLog、logDetail、funLog 拋錯與 rejected、error 監聽器拋錯之 wsemi 通報、中止後診斷不輸出〔`onTrace` 於 `retry` 事件內中止〕、選項為拋錯之 getter〕+ 伺服端 15〔監聽器、verifyConn、corsOrigins 與啟動訊息、queueId、`/main` 中斷、`/slc` 中斷與寫入失敗、worker 與合併佇列、worker 內真實 `ENOENT`〔指向不存在目標之 junction〕、啟動失敗/路由註冊/停止失敗、funLog 伺服器、funLog 之啟動訊息、logDetail 伺服器、無 error 監聽器時 wsemi 之通報、選項為拋錯之 getter〕,觀察面含 `process.stdout/stderr.write`)、`test/unit-consoleDiag.test.mjs`(10 案:`pickDiagOpt`、`checkTotalHash` 之記錄、`managerMergeSlices` 之預設出口與寫 `.error` 檔失敗兩處)、`test/e2e-consoleNoValues.test.mjs`(7 案,真 Chromium:打包後之瀏覽器 console 實際收到之訊息; 同日依 e2e 技能重寫——伺服器經共用層 `startServer`、後端為跨來源之假後端〔`test/tools/fakeApi.mjs`〕、console 以各引數之 `jsonValue()` 判定〔`collectConsole`〕、含非有效物件／`logDetail`／error 監聽器拋錯〔預設與 `funLog`〕之變體案)。**分辨力**(2026-11-24):修前(HEAD 之 src + 新測試,鏡像根)api 24 案中 20 紅〔4 案為修前即綠之對照:重試字樣不變、funLog 拋錯或 rejected、前後端選項為拋錯 getter 各 1〕、真 Chromium 7 案中 5 紅〔2 案為對照:重試字樣不變、error 監聽器拋錯之預設通報不變;重寫後之案數,原 3 案為 2 紅〕(`invalid msg.output {func: f, note: CANARY-RESP-NOTE, token: CANARY-RESP-TOKEN}` 實見於瀏覽器 console)、`unit-consoleDiag` 因缺 `src/diagOpt.mjs` 無法載入、`unit-ruleSites` 2 紅(R27、R33);變異 37 項(前端 8、伺服端 19、合併佇列 6、worker 4)**37／37 擊殺**(36 項為行為測試、1 項〔`responseU8aStreamWithError` 之不可達退路,S19〕僅站點鎖;首輪存活 3 項〔C3、C8、S18〕與 2 項僅站點鎖〔G5、S19〕經補測試後 C3、C8、S18、G5 轉由行為測試擊殺),每項以 sha256 回驗已還原;詳見 `sgud/state/state.md`。
 
 **已知限制與刻意**:①`funLog` 之細節為 wsemi 遮罩後之副本(憑證鍵名之值、`token=` 等樣式遮罩),**其餘內容原樣**——使用端自選之輸出,不宜長期開啟(同 wsemi 之 JSDoc)。②`error` 事件與回呼端之 reject/resolve 值不在本規則(其為應用端診斷與 API 值,見 R10、R17)。③鍵名視為結構:`msgShape`/`getDiagShape` 列出物件之鍵名(預設至多 20 鍵、每鍵至多 32 字),鍵名取自資料本身者(如依使用者 id 為鍵之物件)其鍵名即為識別——本套件之回應物件為伺服器封包(鍵名固定為 `func`、`output`、`msg` 等),未見此形;如需完全不列鍵名,於呼叫端以 `{ keys: false }`(本套件現無此站點)。④`Server running at: <uri>` 之 uri 含主機名與埠(部署資訊,非資料值),依規格 D2 不屬資料值;`funLog` 給函數即可關閉。
 
-### R34 wsemi 列舉函數須以設定物件明寫層數意圖(2026-11-26,m667b2)
+### R34 wsemi 列舉函數須以設定物件明寫層數意圖(2026-11-26)
 
 **規則**
 1. wsemi 1.9.80 起,`fsTreeFolder`、`fsTreeFolderWithHash`、`fsGetFilesInFolder`、`fsGetFilesWithHashInFolder`、`fsGetFoldersInFolder`(及各 `*Core`)之第 2 參數為設定物件 `opt = {}`:`opt.levelLimit` 為有效正整數才限層,**未給即窮舉全部層級**(舊版第 2 參數為層數、預設 1 層);第 2 參數給了而非物件(舊寫法之數字)拋 `invalid opt: must be an object`,第 3 個引數有給拋 `invalid arguments: must be fd and opt only`。
@@ -1834,7 +1885,7 @@ grep -n '"wsemi"' package.json      # 下限不得低於 ^1.9.88
 
 ### R36 使用端交來之函數型值:回呼型選項經 `isCallbackFun`,下載串流之清理經 `hasPipe` 與可讀之 destroy(2026-12-03)
 
-**狀態:2026-12-03 新立並套用(hp844 輪;wsemi 1.9.96 之 `isfun` 改以 `typeof` 判定),缺口 0**
+**狀態:2026-12-03 新立並套用(wsemi 1.9.96 之 `isfun` 改以 `typeof` 判定),缺口 0**
 
 **背景**:wsemi 1.9.96 起 `isfun` 即 `typeof v === 'function'`。與 1.9.95 之差(以差分實測,非僅其發布說明所列兩類):已撤銷之函數 Proxy、async generator 函數、**讀 `Symbol.toStringTag` 即拋之函數**、**`get`／`has` 陷阱拋錯之函數 Proxy**、偽標籤非函數之函數,皆由 `false` 變 `true`。本套件原以 `isfun` 判使用端之回呼,其中讀標籤即拋之 `verifyConn` 由「全部拒絕」變為「放行」。
 
@@ -1845,13 +1896,13 @@ grep -n '"wsemi"' package.json      # 下限不得低於 ^1.9.88
 4. 下載串流之 `pipe` 辨識(`hasPipe`)問的是「是否可呼叫」,以 `typeof`(`isfun`)判定:async generator 之 `pipe` 屬可呼叫 → 像串流 → `invalid streamRead`;不可讀者回 `null`(R32 A5)。
 5. `destroyStreamRead` 只對 `hasPipe(v) === true` 且 `destroy` 為可讀之函數者呼叫(R32 B4:不可讀者不銷毀);`destroy` **只讀一次**,以 `Reflect.apply(d, v, [])` 呼叫判定過之值(dspec〈輸入參數之檢測機制〉K4)。
 6. **刻意不套**:①sync generator 函數(`function*`)與 `class`:其處置未隨 wsemi 變更(改版前後皆視為函數;sync generator 作為 `verifyConn` 時靜默全拒,`class` 呼叫即拋)——是否拒收待裁示;②`opt.funLog`(經 wsemi `getDiag`,以 `typeof` 判定,本次未變);③`ev.on` 之監聽器(eventemitter3 自行檢查);④套件內部傳入之函數(`opt.diag`、`funThen`、合併佇列之 `funConsume`／`funLog`)與 axios 回應之 `resume`(Node 下宿主以共用 axios 之攔截器改寫它屬已知限制 L1)。
-7. **已知限制**:①async generator 之辨識依型別標籤(`[object AsyncGeneratorFunction]`):自設其他標籤之 async generator 仍被視為可用、自設該標籤之一般函數被視為不可用——兩者之處置與改版前(lodash 依標籤判型)相同;②上傳之雜湊經 wsemi `getFileXxHash`,其 `isblob` 自 1.9.96 起以 `Blob.prototype.size` 存取器判定:全域 `Blob` 為不做品牌檢查之 polyfill 之執行環境,前端上傳於雜湊階段拒絕、伺服端略過切片(瀏覽器與 Node 之原生 `Blob` 不受影響;屬 wsemi 第 836 項之設計,本套件不繞過)。
+7. **已知限制**:①async generator 之辨識依型別標籤(`[object AsyncGeneratorFunction]`):自設其他標籤之 async generator 仍被視為可用、自設該標籤之一般函數被視為不可用——兩者之處置與改版前(lodash 依標籤判型)相同;②上傳之雜湊經 wsemi `getFileXxHash`,其 `isblob` 自 1.9.96 起以 `Blob.prototype.size` 存取器判定:全域 `Blob` 為不做品牌檢查之 polyfill 之執行環境,前端上傳於雜湊階段拒絕、伺服端略過切片(瀏覽器與 Node 之原生 `Blob` 不受影響;屬 wsemi 之設計,本套件不繞過)。
 
 **盤點指令**
 ```bash
 rg -n "isCallbackFun\(" src --glob "*.mjs"   # 呼叫 4(client 之 getToken、wrapProgress 之 cb、onTrace; server 之 verifyConn)+ 定義 1
 rg -n "getTrace\(opt\)" src --glob "*.mjs"    # 須為空
-rg -n "\bisfun\(" src --glob "*.mjs"         # 程式碼行: client 1、server 4、managerMergeSlices 3、isCallbackFun 1(unit-ruleSites R36 以各檔數釘住; 註解內之字樣不計)
+rg -n "\bisfun\(" src --glob "*.mjs"         # 程式碼行: client 1、server 4、managerMergeSlices 3、isCallbackFun 1、retryOnBusy 1(unit-ruleSites R36 以各檔數釘住; 註解內之字樣不計)
 ```
 
 **站點表**
@@ -1864,7 +1915,7 @@ rg -n "\bisfun\(" src --glob "*.mjs"         # 程式碼行: client 1、server 4
 | client `opt.onTrace` | 使用端建構選項 | `isCallbackFun`,可用者以 `getTrace({ onTrace })` | 不通知(`trace` 為 null) | `api-callbackOptions` S5、`api-clientTrace` |
 | server `hasPipe` | 應用端 `streamRead.pipe` | `probeReadable` + `isfun` | `null` → `invalid streamRead` | `api-hostileValueProbe` A5、`api-callbackOptions` S4 |
 | server `destroyStreamRead` | 應用端 `streamRead` | `hasPipe === true` + `chkReadable(d)` + `isfun(d)`,呼叫 `d` 本身 | 不銷毀 | `api-callbackOptions` S4 |
-| client `drainResponse`、server `responseU8aStreamWithError`／`procApp`、`managerMergeSlices` 三處 | axios 回應、套件自傳 | `isfun` | — | 不屬本條(規則 6 ④) |
+| client `drainResponse`、server `responseU8aStreamWithError`／`procApp`、`managerMergeSlices` 三處、`retryOnBusy` | axios 回應、套件自傳、平台計時器之 `unref` | `isfun` | — | 不屬本條(規則 6 ④) |
 
 **可讀性之判定來源**:本條用 wsemi `chkReadable`(淺探),與本套件 `probeReadable` 之淺探同義(`unit-isCallbackFun` 對全部形狀鎖兩者一致)。`probeReadable` 是否收斂為 `chkReadable` 列 `sgud/feedback/feedback.md`。
 
@@ -1874,14 +1925,14 @@ rg -n "\bisfun\(" src --glob "*.mjs"         # 程式碼行: client 1、server 4
 
 ### R37 收取中之內容只寫入本次專用之暫存名,收妥後才改名為正式名;改名與刪除遇占用之重試由 `retryOnBusy` 單一擁有(2026-12-22)
 
-**狀態:2026-12-22 新立並套用(ch1000 輪;需求出處:使用端與跨套件盤查〔檔案寫入與暫存名〕),缺口 0**
+**狀態:2026-12-22 新立並套用(需求出處:使用端與跨套件盤查〔檔案寫入與暫存名〕),缺口 0**
 
 **規則**
 1. **收取中之內容不得直接寫正式名**:`/slc` 之切片與 nodejs 下載之落檔,先寫入同一資料夾內、本次請求專用之暫存名(排他 `wx` 建立),確認收妥後才改名為正式名。故「正式名存在 ⇒ 其為某次已收妥之完整內容」。合併檔之同一要求見 R18。
 2. **只動自己之暫存檔**:中斷、超限、寫入失敗、改名失敗、中止,只刪本次建立之暫存檔(`/slc` 以 `open` 事件確認係本請求建立),不得刪除或截斷正式名——同名者可能為他方(同時上傳同一檔者、前次下載)已完成之內容。
 3. **回成功(`done`、resolve)須在改名成功之後**。改名用盡即依各自「寫入失敗」之路徑處置(`/slc`:一則事件 + 固定訊息;下載:一次嘗試失敗),**不退回就地覆寫**(會失去原子性,讀取方可讀到半截檔)。
 4. **暫存名之形式**:切片 `slc-<packageId>_<序號>-<隨機識別>.tmp`,下載 `w-conver-hapi-<隨機識別>.tmp`。切片者不得以 `<packageId>_` 起首(`checkTotalHash`、`checkSlicesHash` 以此前綴掃描切片),亦不得與 `<fileHash>.merging`／`.done`／`.error`／`.q<隊列>.ro` 相撞;`-` 不在 `isSafeId` 之字集內,故 `slc-` 不可能為任何 `packageId` 之前綴。暫存名不含伺服器給之檔名。
-5. **改名與刪除之占用重試只有一個擁有者 `src/retryOnBusy.mjs`**:Windows 上目標或原檔被他行程開著(防毒、索引、合併中之 worker)時回 `EPERM`／`EBUSY`／`EACCES`,為暫時性;以計時器等待 50、100、200、400、800、1600 毫秒,共 7 次嘗試、合計 3150 毫秒,用盡以最後一次之原因拒絕。**不得使用 wsemi Safe 系內建之重試**(同步阻塞:預設 3 次重試實測 311～341 毫秒、1 次 61～65 毫秒,於伺服器主執行緒即擋住全部請求),須以 `retries: 0` 使用;Safe 系以回傳 `{ error }` 表達失敗而不拋,須經 `mustOk` 檢查。
+5. **改名與刪除之占用重試只有一個擁有者 `src/retryOnBusy.mjs`**:Windows 上目標或原檔被他行程開著(防毒、索引、合併中之 worker)時回 `EPERM`／`EBUSY`／`EACCES`,為暫時性;以計時器等待 50、100、200、400、800、1600 毫秒,共 7 次嘗試、合計 3150 毫秒,用盡以最後一次之原因拒絕。**無人等待其結果之刪除**(伺服器 `removeTemp`、下載端 `removePartial`)給 `background: true`:用盡後續等 3200、6400、12800 毫秒各試一次(共 10 次、合計 25550 毫秒),後三次之計時器不使行程延後結束;主機忙碌時防毒可占用新檔達數秒,以 3150 毫秒為限者該檔即永久留下。改名與合併端之刪除有人等待,不給。**不得使用 wsemi Safe 系內建之重試**(同步阻塞:預設 3 次重試實測 311～341 毫秒、1 次 61～65 毫秒,於伺服器主執行緒即擋住全部請求),須以 `retries: 0` 使用;Safe 系以回傳 `{ error }` 表達失敗而不拋,須經 `mustOk` 檢查。
 6. **`EPERM` 不只代表占用**:改名之目標為既存資料夾時 Windows 亦回 `EPERM` 而永不成功;`/slc` 以 `canRetry` 排除之,下載於收取本體之前即以 `lstat` 拒絕(R35 規則 4)。
 7. `retryOnBusy` 會隨 client 打包給瀏覽器,不得匯入 Node 內建模組,亦不得匯入 wsemi 之 `fs*` 函數。**首次嘗試須於呼叫當下同步執行**(中止時於 `abort()` 之同步期間刪除暫存檔依賴此性質,R27)。
 
@@ -1902,9 +1953,9 @@ grep -nE "fsDeleteFile\(|'(EPERM|EBUSY|EACCES)'" src/*.mjs                      
 | 站點 | 操作 | 用盡或失敗時 | 測試 |
 |---|---|---|---|
 | server `/slc` 之 `close`(收妥) | 暫存名 → 正式名(`fs.promises.rename`,`canRetry` 排除資料夾) | `failWrite`:一則事件 + 固定訊息,刪暫存檔 | `api-sliceParallel`(組合表 15 格、等待中斷線) |
-| server `/slc` 之 `removeTemp` | 刪本請求之暫存檔 | 只記診斷(暫存名唯一,殘留不影響任何切片;由應用端依修改時間清理) | `api-sliceParallel` |
+| server `/slc` 之 `removeTemp` | 刪本請求之暫存檔(背景續試) | 只記診斷(暫存名唯一,殘留不影響任何切片;由應用端依修改時間清理) | `api-sliceParallel` |
 | client `saveStreamToFile` 之 `publish` | 暫存名 → 正式名(`renameSync`,每次嘗試前判中止) | 該次嘗試失敗(進下載重試鏈),舊檔不動 | `api-downloadAtomic` |
-| client `saveStreamToFile` 之 `removePartial` | 刪本次之暫存檔 | 不影響 reject | `api-downloadAtomic` |
+| client `saveStreamToFile` 之 `removePartial` | 刪本次之暫存檔(背景續試) | 不影響 reject | `api-downloadAtomic` |
 | mmg `renameFile` | `.merging` → 合併檔(R18) | 寫 `.error`(終結) | `unit-mergeBusy` |
 | mmg `deleteFile` | 刪舊 `.done`／`.error`(R18)、失敗後之 `.merging` | 前者不合併並拋出;後者只記診斷 | `unit-mergeBusy` |
 
@@ -1920,41 +1971,74 @@ grep -nE "fsDeleteFile\(|'(EPERM|EBUSY|EACCES)'" src/*.mjs                      
 
 ### R38 驗證通過前不得讀入、解壓、解析請求本體,不得發事件(2026-12-23)
 
-**狀態:2026-12-23 新立並套用(ch1528 輪;需求出處:跨套件盤查〔HTTP 路由〕),缺口 0**
+**狀態:2026-12-23 新立並套用(需求出處:跨套件盤查〔HTTP 路由〕);2026-12-24 補第 9～11 點(超限本體、元素數、單檔大小)、第 2 點之 `override` 與 `allow`、第 9 點之過大宣告值,以及第 12、13 點(自建伺服器之未命中請求、收取時未預期之例外),缺口 0**
 
 **規則**
 1. **順序固定**:`admit`(呼叫 `verifyConn`)→ 收本體 → 解析 → 參數檢核 → 接聽者 → 副作用。`verifyConn` 被呼叫當下,請求本體須為尚未被讀取之串流。
-2. **hapi 之本體設定只得為 `output: 'stream'` 加 `parse: false`**。`parse: true` 會使 hapi 於 handler 之前就讀入、解壓並解析本體,等於驗證前處理。`failAction` 只得為預設之 `'error'`,不得以函數於驗證前自行處置或發事件。
+2. **五條 POST 路由之 hapi 本體設定一律經 `payloadOf`,只得為 `output: 'stream'` 加 `parse: false`**。`parse: true` 會使 hapi 於 handler 之前就讀入、解壓並解析本體,等於驗證前處理。`failAction` 只得為預設之 `'error'`,不得以函數於驗證前自行處置或發事件;外部伺服器之 `ignore`、`log` 會使處理失敗之請求以空的 payload 進入 handler。`override` 與 `allow` 亦須明給:`parse: false` 時 hapi 仍解讀 `Content-Type`,不合格式或不在 `allow` 者於驗證之前即收下本體並回 400、415。各鍵皆於路由層明給,不給者取外部伺服器之 `routes.payload`。
 3. **`admit` 通過之前 0 則事件**;唯一例外為 `verifyConn` 自身拋錯之診斷(`verifyConn error for apiType[…]`,屬應用端之缺陷)。
 4. **收至記憶體者只有 `readBody`**(`/main` 與控制類三路由共用;`/slc` 落檔而另有其 `receive`),**解析控制類本體者只有 `parseControlPacket`**(經 `readControl`)。各路由讀取欄位一律寫 `get(rc.inp, '<欄>', <預設>)`:`api-hostileRequestJson` 之欄位軸由此寫法自原始碼掃出,寫法不同者會漏列。
 5. **控制類路由之本體上限為固定值與 `opt.sizeMsg` 之小者**:`/ulctr` 16MB、`/dwgfn` 與 `/dw` 64KB。`/ulctr` 最大之本體為切片雜湊清單,每片約 36 位元組,16MB 約可容 46 萬片,以預設 `sizeSlice` 計約 450GB 之檔案;更大者須前後端一併加大 `sizeSlice`。
 6. **不解壓**:控制類路由之 `Content-Encoding` 有給而非 `identity` 者為無效封包。本套件之前端從不壓縮請求本體。
 7. **由套件自行解析後,接受之範圍不得比 hapi 寬鬆**(見下方結果表);名為 `__proto__` 之鍵(含以跳脫表達者、任一層)一律拒絕,與 hapi 所用之 `@hapi/bourne` 相同。以原文比對而非 `JSON.parse` 之 reviver:後者對每一鍵呼叫一次,較大之切片雜湊清單實測慢約 10 倍且記憶體倍增。
 8. **無效封包之原因為固定詞彙**(`readControl` 只轉出五種字串),不轉出引擎之訊息:後者帶本體片段。
+9. **本體之大小上限亦於 `admit` 之後才判定**(2026-12-24;規格〈服務端之檢測原則〉D3)。hapi 之 `payload.maxBytes` 只憑標頭即於 handler 之前收下並丟棄超限本體再回 413,未通過驗證者亦然;故五條 POST 路由一律給 `Number.MAX_SAFE_INTEGER`(hapi 不收 `Infinity`),改由本套件判定。給 `serverHapi` 時,此 413 為一般回應而不是 hapi 之 Boom:宿主於 `onPreResponse` 以 `isBoom` 統一改寫錯誤者不會收到,須改看狀態碼。
+   - 未通過驗證 → 立即回 `permission denied`,不收本體(不論大小與 `Content-Type`)。
+   - `Content-Length` 大於 `Number.MAX_SAFE_INTEGER` → 於驗證之前即回 413 並關閉連線,不收本體(路由層之 `extOver`,`onPreAuth`);hapi 不收更大之 `maxBytes`,不攔截者由 hapi 收下本體後才回 413。路由之擴充一律於路由層設定,不得於外部伺服器以 `server.ext` 註冊(會套到其其他路由;自建伺服器另見第 12 點);外部伺服器以 `routes.ext.onPreAuth` 設定者須併入而排在前面,因 hapi 以路由層者整組取代。宿主自己以 `server.ext` 註冊者由 hapi 合併,不受影響。
+   - 外部伺服器以 `server.rules` 之處理函數回傳 `ext.onPreAuth` 者**不作用於五條 POST 路由**(`GET /dwgf` 與宿主自己之路由不受影響):其結果於 hapi 註冊路由時才算出,本套件無從事先併入。宿主須改以 `routes.ext` 設定或以 `server.ext` 註冊。JSDoc 與 README 載明,`api-overLimit` 釘住現況。
+   - 已通過而超限 → 收下並丟棄(`drainPayload`:不存、不解壓、不解析),收完或滿 60 秒(內部常數 `msDrain`)即回 413(`replyOver`,狀態碼、本體、訊息同 hapi)。帶 `Content-Length` 者以 `refuseOver` 判定,不帶者計數,兩者共用同一個丟棄收尾。
+   - 判定順序:`admit` → 大小 → `refuseUpload` → 參數檢核 → 單檔大小 → 接聽者 → 副作用。`/slc` 以標頭即可判定超限者不開寫入串流。
+   - 計時器於收完、斷線、出錯時皆清除;丟棄終結後之連線錯誤不另發事件。未超限而傳送緩慢或停住之已驗證請求不設時限(既有行為,避免大檔傳輸中斷)。
+10. **`/main` 封包之元素數有上限**(2026-12-24;`opt.maxNodes`,預設 5,000,000):由 wsemi `u8arr2obj` 於解析之前計數。只限位元組數時,大量極小元素之封包解析後之記憶體可為本體之數十倍。超過者 `too many elements in payload`、不可重試、恰一則事件、`execute` 0 次;以 wsemi 之完整訊息(`msgOverNodes`)且狀態為失敗辨識,字串由 `api-maxNodes` 釘住。無效之選項值須先換為預設再交出:wsemi 對無效值一律回失敗。
+11. **單檔大小上限 `opt.maxSizeUpload`**(2026-12-24;未給為不限):`check-total-hash` 之 `fileSize`,與 `/slc`、`merge-slices-push` 之切片總數(`ceil(maxSizeUpload / sizeSlice)`,以片計故至多多出不足一片)。超過者 `file is too large`、不可重試、0 則,先於接聽者判定與任何落檔。無效值之處置見 R26。
+
+12. **自建伺服器之未命中請求於收取本體之前即回應**(2026-12-24):方法或路徑未命中任何路由者 404,路徑不合法者 400;狀態碼、本體、標頭(含 CORS)同 hapi 對同一請求之回應,只有本體未收完者之 `connection` 為 `close`。不呼叫 `verifyConn`,0 則事件。
+   - 與 hapi 自身不同者二:①**帶本體之 `OPTIONS`**(`Content-Length` 非 0 或有 `Transfer-Encoding`,判定唯一出處 `hasBody`)不是預檢,而自建伺服器別無 `OPTIONS` 之路由,故同未命中者回 404(hapi 內建之預檢路由先收下整個本體才回應);②**請求目標不含路徑者**一律 400(hapi 對沒有路由之方法為 404)。
+   - 外部 `serverHapi` 只註冊 `extNoPath`:只處置請求目標不含路徑者(不屬宿主之任何路由)而回 400,其餘一律放行。
+   - 作法:`startServer` 內以 `server.ext('onRequest', extMiss)` 註冊,`extMiss` 以 `server.match` 判定,未命中或拋錯即 `takeover()`。hapi 自己即時回 400 而不收本體者(請求目標無法解析)放行。
+   - **`extMiss` 只得註冊於自建伺服器**:`server.ext` 為伺服器層,註冊於外部 `serverHapi` 即作用於宿主之其他路由;外部伺服器之未命中請求由宿主負責。
+   - 不得以 `method` 為 `*` 之收尾路由為之:先於 hapi 內建之跨域預檢路由命中,預檢即失效。
+   - 不得改變:預檢(不帶本體)、`HEAD`、靜態檔、六條 API、不帶本體之未命中請求。
+13. **收取本體之函數拋出未預期之例外後不再收取**(2026-12-24;`readBody`、`/slc` 之 `receive`):其後到達之本體不得再計數或 `reject`(`bAbort`),否則該 promise 已無人等待而成為未處理之 rejection;剩餘本體經 `drainPayload` 收完(至多 60 秒)才回應,使仍在傳送之前端收得到。`/slc` 回固定訊息並發一則事件(R17);收進記憶體之四路由向外拋出而由 hapi 回其 500、0 則事件(既有行為)。`drainPayload` 自身失敗者不得掩蓋原例外,亦不得留下計時器;計數超限處之 `drainPayload` 失敗者仍回 413。
 
 **why**:控制類三路由原為 hapi 之 `parse: true`,而 `/main`、`/slc` 早已先驗證後收取,三者為同一規則之未套站點。未通過驗證之請求仍耗用伺服器之記憶體與運算(壓縮本體尤其不成比例);解析失敗者另由 `failPayload` 於驗證前發 `error` 事件,使未通過驗證者得以左右應用端之紀錄。
 
 **盤點指令**
 ```bash
-grep -nE "parse: (true|false)|output: 'stream'|failAction:" src/WConverhpServer.mjs   # 須為 parse: false ×3、output: 'stream' ×3(/main、/slc、payloadOf)、failAction: 'error' ×1; parse: true 0 處
-grep -nE "await (admit|readBody|readControl)\(|req\.payload\.pipe\(|payload: payloadOf\(" src/WConverhpServer.mjs   # 依行號: 每條路由之 admit 皆早於其收取(readBody / readControl / pipe); admit ×6、readControl ×3、readBody ×2(/main 與 readControl 內)、pipe ×2(readBody 與 /slc)、payloadOf ×3
-grep -nE "JSON\.parse\(|parseControlPacket\(" src/WConverhpServer.mjs                 # JSON.parse 1 處(parseControlPacket 內); parseControlPacket 2 處(定義 + readControl)
+grep -nE "^\s*(parse: (true|false)|output: 'stream'|failAction:)" src/WConverhpServer.mjs   # 須為 parse: false ×1、output: 'stream' ×1、failAction: 'error' ×1(皆在 payloadOf); parse: true 0 處
+grep -nE "override: mime|allow: mime|ext: extOver|isOver\(|settings\.routes\.ext\.onPreAuth" src/WConverhpServer.mjs   # 須為 10 行: override ×1、allow ×1(payloadOf); ext: extOver ×5(五條 POST 路由); isOver ×2(refuseOver、extOver; 定義為箭頭函數不計); 外部伺服器之 onPreAuth 併入 ×1
+grep -nE "await (admit|readBody|readControl)\(|req\.payload\.pipe\(|payload: payloadOf\(" src/WConverhpServer.mjs   # 依行號: 每條路由之 admit 皆早於其收取(readBody / readControl / pipe); admit ×6、readControl ×3、readBody ×2(/main 與 readControl 內)、pipe ×2(readBody 與 /slc)、payloadOf ×5(octet-stream ×2、json ×3)
+grep -nE "maxBytes: |await refuseOver\(|drainPayload\(|\.code\(413\)" src/WConverhpServer.mjs | grep -v "//以下"   # maxBytes: 一處而為 maxBytesOff(payloadOf); refuseOver ×2(readBody 開頭、/slc 與 admit 同一行); drainPayload ×6(定義; 超限: refuseOver、readBody 與 /slc 之計數; 收取時未預期之例外: readBody、/slc); .code(413) ×1(replyOver)
+grep -nE "= refuseSize\(|^let msgOverNodes|=== msgOverNodes" src/WConverhpServer.mjs   # refuseSize ×2(/ulctr 與 /slc, 皆先於 requireListener); msgOverNodes ×2(定義與 /main 之辨識)
+grep -nE "server\.(ext|match)\(|function startServer|pmStart = startServer|method: '\*'" src/WConverhpServer.mjs   # server.ext ×2(extMiss 於 startServer 內、extNoPath 於 serverHapi 之分支)與 startServer 之定義 ×1、呼叫 ×1(只於非 serverHapi 之分支); server.match ×1(extMiss); method: '*' 0 處
+grep -nE "^[^/]*(JSON\.parse\(|parseControlPacket\()" src/WConverhpServer.mjs         # JSON.parse 1 處(parseControlPacket 內); parseControlPacket 2 處(定義 + readControl)
 npx mocha test/api-verifyBeforeBody.test.mjs                                          # 行為表: 路由由伺服器之路由表列舉而與 test/tools/api-axes.mjs 之 allRoutes 比對, 漏列即紅
 ```
 
-**站點表**(6 路由 + 外掛模式;皆已套)
+**站點表**(6 路由 + 外掛模式 + 自建伺服器之未命中請求;皆已套)。上限一律於 `admit` 之後由本套件判定(第 9 點),hapi 之 `maxBytes` 不作為上限
 
-| 站點 | 本體 | 收取(於 `admit` 之後) | 上限 | 解析 |
+| 站點 | 本體 | 收取(於 `admit` 之後) | 上限(超過回 413) | 解析 |
 |---|---|---|---|---|
-| `/main` | 封包 | `readBody` | `sizeMsg` | `u8arr2obj` 嚴格模式(R3) |
+| `/main` | 封包 | `readBody` | `sizeMsg` | `u8arr2obj` 嚴格模式(R3),另限 `maxNodes` |
 | `/ulctr` | JSON | `readControl` | `min(sizeMsg, 16MB)` | `parseControlPacket` |
 | `/slc` | 切片 | 該路由之 `receive`(串流落檔,R37) | `sizeSlice` | 不解析 |
 | `/dwgfn` | JSON | `readControl` | `min(sizeMsg, 64KB)` | `parseControlPacket` |
 | `/dwgf` | 無(GET,參數在 query) | 不觸碰 `req.payload` | — | — |
 | `/dw` | JSON | `readControl` | `min(sizeMsg, 64KB)` | `parseControlPacket` |
-| `serverHapi` 外掛模式 | 同上六路由 | 同上 | 同上;`maxBytes`、`parse`、`failAction` 於路由層明給,外部伺服器之 `routes.payload` 不影響 | 同上 |
+| `serverHapi` 外掛模式 | 同上六路由 | 同上 | 同上;`maxBytes`、`timeout`、`output`、`parse`、`override`、`allow`、`failAction` 於路由層明給,外部伺服器之 `routes.payload` 所設者不影響(`api-overLimit` 以 `failAction` 為 `ignore`、`log` 與 `allow` 為 `application/json` 三種伺服器驗);外部伺服器之 `routes.ext.onPreAuth` 照常執行 | 同上 |
+| 自建伺服器之未命中請求 | 任意 | 不收取(`extMiss`,第 12 點) | — | — |
 
-**驗證前即被拒絕之兩種情形(不違反本條:只憑標頭、本體丟棄而不緩衝、`verifyConn` 不被呼叫、0 則事件)**:①帶 `Content-Length` 而超過上限者,hapi 回 413,五條 POST 路由相同(不帶者於驗證後由套件計數,超限亦回 413,回應本體相同);②`/main`、`/slc` 之 `Content-Type` 不合格式者,hapi 回 400(既有行為,本輪未動;控制類三路由以 `override` 使 hapi 不解讀,改於驗證後判定)。
+**驗證前即被拒絕之情形(只憑請求行與標頭;不收本體、本體未收完者於回應後關閉連線、`verifyConn` 不被呼叫、0 則事件)**:①`Cookie` 標頭不合格式者,由 hapi 回 400(六路由皆然;hapi 於驗證之前即解析 cookie,本套件不改其設定);②`Content-Length` 大於 2^53−1 者,由本套件之 `extOver` 回 413;超過 2^64−1 者由 Node 於剖析標頭時即回 400,不進入 hapi;③自建伺服器之未命中請求與帶本體之 `OPTIONS`,由本套件之 `extMiss` 回 404 或 400(第 12 點);④`Host` 標頭不合格式者(如含空白或 `@`),由 hapi 回 400(兩種建立方式、六路由皆然,本套件不改);⑤請求目標不含路徑者,由本套件回 400(兩種建立方式皆然,第 12 點)。`Content-Type` 不合格式、不為外部伺服器所收者,2026-12-24 起於五條 POST 路由皆不再於驗證之前被拒:`/main`、`/slc` 不看其值,控制類三路由於驗證之後判定。
+
+**刻意不套(2026-12-24)**
+
+| 對象 | 理由(可挑戰) |
+|---|---|
+| 前端解析伺服器回應之 `u8arr2obj` 不設 `maxNodes` | 回應來自前端自己所連之伺服器,不是不可信之來源;設限會使既有之大量資料回應失敗 |
+| `check-slices-hash` 不判 `maxSizeUpload` | 只比對既有切片之雜湊、不落檔;清單已受 16MB 本體上限限制 |
+| 控制類三路由之 `JSON.parse` 不限元素數 | 已知限制 L6 |
+| 外部 `serverHapi` 之未命中請求(請求目標不含路徑者除外,見第 12 點) | 屬宿主之其他路由或其自訂之處置,本套件不得介入 |
+| 60 秒之丟棄時限不設公開選項 | 只影響已通過驗證而違反上限者何時得到 413,不影響合法請求 |
 
 **控制類三路由之結果表**(三路由逐格相同;「改前」為 hapi `parse: true`)
 
@@ -1977,7 +2061,7 @@ npx mocha test/api-verifyBeforeBody.test.mjs                                    
 
 **使用端須知**:`verifyConn` 所收之 `req.payload` 於各 POST 路由皆為未讀取之串流(控制類三路由原為已解析之物件),判定須以標頭與 query 為之,不可讀取本體。
 
-**測試對照**:`api-verifyBeforeBody`(六路由 × 兩種建立方式 × 四種本體;限制記憶體之子行程)、`api-controlBody`(上限邊界與結果表逐格)、`api-abortDuringAdmit`(等待驗證期間與收取途中中斷、路由之本體設定)、`api-payloadParseFail`、`api-mainMaxBytes`、`unit-ruleSites` 之 R38(站點與位置鎖)。
+**測試對照**:`api-overLimit`(五條 POST 路由之超限:本體未送完即得 `permission denied`、停住者於時限後得 413、丟棄期間斷線、不留暫存檔;攔截 60 秒計時器而不真的等待,R30;另含 `Content-Type` 之寫法 × 帶與不帶 `Content-Length`、過大之宣告值、不合格式之 `Cookie`、外部伺服器之 `routes.payload` 與 `routes.ext`、`server.rules` 之現況、413 不為 Boom)、`api-missRoute`(未命中與不合法之路徑 × 四種本體 × 三種 CORS 設定,以設定相同之純 hapi 伺服器為對照;伺服器端收到之位元組數;預檢、`HEAD`、靜態檔不變)、`api-replyFixedMessage`(收取時未預期之例外:不掛 `unhandledRejection` 監聽之子行程 × 五條 POST 路由)、`api-maxNodes`、`api-maxSizeUpload`、`api-verifyBeforeBody`(六路由 × 兩種建立方式 × 五種本體;限制記憶體之子行程)、`api-controlBody`(上限邊界與結果表逐格)、`api-abortDuringAdmit`(等待驗證期間與收取途中中斷、路由之本體設定)、`api-payloadParseFail`、`api-mainMaxBytes`、`unit-ruleSites` 之 R38(站點與位置鎖)。
 
 ---
 
@@ -1990,6 +2074,9 @@ npx mocha test/api-verifyBeforeBody.test.mjs                                    
 | L3 | **惡意值原樣交出**:getToken 以已撤銷之 Proxy 等惡意值拒絕時,該值原樣交給 error 監聽器與呼叫端,其讀取可能拋錯 | 主控裁示 2:「非 Error 者原樣交出」(`classifyFailure`)不因值難讀而改變;JSDoc 明載 |
 | L4 | **accessor 或 `toJSON`「回傳」之「讀 `Symbol.toStringTag` 即拋錯」之物件不被探針涵蓋**(2026-11-19,R32):例 `{ get g() { return <拋錯之 Symbol.toStringTag 物件> } }`、`{ toJSON() { return { n: <同上> } } }`。wsemi 1.9.68 之序列化器內之判斷函數會逐值讀標籤而回 error + 一則事件;1.9.69 起判斷函數不拋錯,現被序列化為其可見之鍵(宣稱成功)。**已撤銷之 Proxy 與 `get` 陷阱拋錯者不受影響**(`JSON.stringify` 自身即拋,實測新舊版皆 error) | 探針不得呼叫 accessor 與 `toJSON`(R7 之 #34b:`toJSON` 只執行一次;其呼叫次數由序列化器掌握),故看不到其回傳值。要補須由序列化器內建可讀性探針(wsemi 側,見 `sgud/feedback/feedback.md` 2026-11-19 之提案①)。獨立複審實測 |
 | L5 | **頂層 `pm.resolve(<讀 then 即拋錯之值>)` 與 `pm.reject(<函數型別之值>)` 之事件數**(2026-11-19 觀察,非 R32 引入,舊新版 wsemi 逐格相同):`pm.resolve(<已撤銷之 Proxy>)`、`pm.resolve(<get 陷阱拋錯之 Proxy>)` 由 Promise 之 resolve 程序自身以原生 `TypeError` 拒絕 → 錯誤封包(內容為該錯誤之文字)、伺服器 0 則事件;`pm.reject(<函數型別之值,含已撤銷之函數 Proxy>)` 經 `canonProtocolValue` 正規化為 `null` → 錯誤封包 `{ error: null }`、0 則事件 | 不在本輪範圍(派工明定上列以外之行為不變);R5 之「應用端拒絕本身 0 則」之既有口徑所涵。已於 `api-hostileValueProbe` A1 以「既有語意」明列,不使其被誤認為缺口 |
+| L6 | **控制類三路由(`/ulctr`、`/dwgfn`、`/dw`)之 `JSON.parse` 沒有元素數上限**(2026-12-24):只限位元組(16MB、64KB、64KB,且不大於 `sizeMsg`) | wsemi 之元素計數為其內部函數,沒有公開者;不得直接引用內部檔,亦不自寫一份等價函數(見 `sgud/feedback/feedback.md`)。待 wsemi 提供公開函數後套用。`/dwgfn`、`/dw` 之上限 64KB,影響有限 |
+| L7 | **同步之 `verifyConn` 不受 `checkTimeoutMs` 限制**(2026-12-24):同步函數執行中整個行程不處理其他工作,任何計時器皆無法中斷它 | JavaScript 單執行緒之性質;JSDoc 明載,耗時之檢查須寫成回傳 Promise |
+| L8 | **`fileHash` 分大小寫,而 Windows 之檔名不分**(2026-12-24):通過驗證之他人若知道某檔之雜湊,可使他人已合併而未取走之結果變為失敗,或以錯誤內容覆寫切片而使合併失敗。內容不會被換成錯檔(合併後之雜湊核對把關,R18),重新上傳即可恢復 | 本版不改。須先通過 `verifyConn` 且知道雜湊,後果限於該次上傳失敗;自家前端送出之雜湊皆為小寫。處置方向為 `fileHash` 只收小寫或統一轉小寫,屬對外格式之變更,另行評估 |
 
 ## 破壞性變更紀錄
 
@@ -2021,13 +2108,31 @@ npx mocha test/api-verifyBeforeBody.test.mjs                                    
 | 2026-12-23 | 同三路由之無效封包 | 於 `verifyConn` 之前即回應並發 `error` 事件,不發 `handler` 事件 | 於驗證通過後才判定:未通過者 `permission denied`、0 則;通過者先發 `handler` 事件(R38) | 以 `error` 事件計數未授權請求者 |
 | 2026-12-23 | `verifyConn` 之 `req.payload`(同三路由);外部 `serverHapi` 上讀取此三路由 `request.payload` 之擴充 | 已解析之物件 | 未讀取之串流,不可消耗(R38) | 以本體內容判定權限者(改以標頭或 query) |
 | 2026-12-23 | 同三路由未通過驗證而本體仍在傳送者 | 收得到 `permission denied` | 本體較大時可能先收到連線重設(同 `/main` 一直以來之行為) | 切片數極多之上傳途中失去權限者 |
+| 2026-12-24 | 瀏覽器內選檔後檔案被刪除或清空,而頁面未讀過其大小 | 以 0 位元組上傳完成並回報成功 | 以讀取錯誤之訊息(字串)拒絕、一則事件、不重試、不送出請求(R29) | 無(原結果為錯誤之成功) |
+| 2026-12-24 | 上傳途中檔案被刪除、清空、縮短、增長或改寫 | 以網路錯誤之訊息、依 `retryUpload` 重試至次數用盡 | 以讀取錯誤之訊息拒絕、一則事件、不重試(R29) | 檔案只是短暫被鎖住者亦不再重試 |
+| 2026-12-24 | `/slc` 標頭 `chunk-index`、`chunk-total` 與 `merge-slices-push` 之 `chunkTotal` | 收 `1e3`、`5.0`、`+1`、`05`、十六進位、超出安全整數者與序號不小於總數者 | 只收十進位整數字面之安全整數,序號須小於總數;不合者 `invalid chunkIndex｜chunkTotal …`、不可重試、不落檔(R4) | 不經本套件前端而自行組請求者 |
+| 2026-12-24 | 三則回前端之錯誤訊息:`mode` 不合、切片寫入失敗、切片接收中斷 | 帶請求值、序號、識別或底層訊息 | 固定文字 `invalid mode in payload`、`write chunk error`、`receive chunk error`(R17);`error` 事件之文字不變 | 以訊息文字判斷者 |
+| 2026-12-24 | `/main` 封包之元素數 | 不限(只限位元組) | 逾 `maxNodes`(預設 5,000,000)者 `too many elements in payload`、不可重試、一則事件(R38) | 單次 `execute` 送出大量紀錄者(改用型別陣列、分批,或調高 `maxNodes`) |
+| 2026-12-24 | `verifyConn` 所回之 Promise 逾 10 秒才落定 | 照等 | `permission denied` + 一則事件(`checkTimeoutMs`,R12) | 驗證須逾 10 秒者(調高 `checkTimeoutMs`) |
+| 2026-12-24 | `verifyConn` 未給 | 無提示 | 建構時於 console(或 `funLog`)提示一次(R26) | 比對 console 輸出或計數 `funLog` 者(給 `verifyConn: () => true`) |
+| 2026-12-24 | 帶 `Content-Length` 而本體超過上限 | 於 `verifyConn` 之前即回 413,不觸發 `verifyConn` 與 `handler` 事件 | 驗證後才判定:未通過者 `permission denied`,本體較大時前端可能先收到連線重設,兩者皆照重試原則重試;通過者觸發 `verifyConn` 與 `handler` 後得 413(R38) | 以 413 判斷而未通過驗證之前端;計數 `verifyConn`、`handler` 者 |
+| 2026-12-24 | 同上之 413(外部 `serverHapi`) | hapi 之 Boom | 一般回應(狀態碼、本體、訊息相同;R38) | 於 `onPreResponse` 以 `isBoom` 統一改寫錯誤者(改看狀態碼) |
+| 2026-12-24 | `Content-Length` 大於 2^53−1 | hapi 於收下本體後回 413 | 不收本體,立即回 413 並關閉連線;仍不呼叫 `verifyConn`(R38) | 無(不是合法之請求) |
+| 2026-12-24 | `/main`、`/slc` 之 `Content-Type` 不合格式;外部 `serverHapi` 以 `routes.payload.allow`、`failAction` 篩選者 | 於 `verifyConn` 之前即回 400、415,或以空的 payload 進入處理函數 | 不看 `Content-Type`:未通過驗證者 `permission denied`,通過者照常受理(R38) | 不經本套件前端而自行組請求者;以外部伺服器之 `routes.payload.allow` 限制本套件路由者 |
+| 2026-12-24 | 建構選項 `port`、`sizeSlice`、`sizeMsg`、`delayForSlice` 為十六、八、二進位字串(`'0x10'` 等) | 轉為數值採用 | 視為無效而取預設(R4) | 以此寫法給值者 |
+| 2026-12-24 | 執行參數類選項(`maxSizeUpload` 除外)之存取器拋錯 | 建構子拋出該錯誤 | 視為無效而取預設(R4) | 實務上無 |
+| 2026-12-24 | `check-total-hash` 之 `fileSize` 為十六、八、二進位字串 | 轉為數值採用 | `check-total-hash: invalid fileSize in payload`(R4) | 不經本套件前端而自行組請求者 |
+| 2026-12-24 | 自建伺服器之未命中請求(方法或路徑不合、路徑不合法)而帶本體 | hapi 收完整個本體才回 404 或 400,連線得以沿用 | 不收本體即回同一回應,本體未收完者關閉連線(R38);仍在傳送之前端可能先收到連線重設 | 不經本套件前端而自行組請求者;`url` 或 `apiName` 設錯之前端(原得 404,現可能為網路錯誤) |
+| 2026-12-24 | 帶本體之 `OPTIONS`(自建伺服器) | hapi 收完整個本體後依其預檢規則回應 | 不收本體即回 404(R38 第 12 點) | 無(瀏覽器之預檢不帶本體) |
+| 2026-12-24 | 請求目標不含路徑(如 `scheme://host`;兩種建立方式) | 由 hapi 處置,沒有路由之方法為 404 | 一律 400(R38 第 12 點) | 無 |
+| 2026-12-24 | 外部 `serverHapi` 以 `server.rules` 之處理函數回傳 `ext.onPreAuth` | 作用於本套件之全部路由 | 不作用於五條 POST 路由(R38 第 9 點) | 以此法限制本套件路由者(改以 `routes.ext` 設定或以 `server.ext` 註冊) |
 | 2026-12-23 | `upload` 事件之輸入 | `{ from, filename, filenameSafe, path }` | 另帶 `token`,為不可列舉之欄位(`withToken`):以 `input.token` 取得,展開、JSON 化、列印、序列化皆不含 | 無(把輸入原樣回覆或印出之既有應用端不會因此交出憑證) |
 
 ---
 
 ## e2e 落地映射(規則帳本之一節;對應全域技能 role-coder-for-test-e2e §3 契約)
 
-**狀態:run02(2026-10-13)補立**。技能 §0 要求「專案映射表缺 → 先依範本補」;本套件之 e2e 定位原只寫在 `test/tools/e2e-setup.mjs` 檔頭,本節為其帳本版。
+**狀態:2026-10-13 補立**。技能 §0 要求「專案映射表缺 → 先依範本補」;本套件之 e2e 定位原只寫在 `test/tools/e2e-setup.mjs` 檔頭,本節為其帳本版。
 
 **定位**:w-conver-hapi 於瀏覽器端**沒有 UI**,是傳輸函式庫,對外只有 `execute` / `upload` / `download` 三個 JS API。e2e 存在之理由是瀏覽器端走 rollup 打包之 UMD(相依解析與 Node 不同、XHR 之進度與中止語意不同、下載管理器路徑只存在於瀏覽器),`api-*` 測不到。act 為頁內呼叫公開 API(使用者 = 應用程式碼),不是鍵鼠。
 
@@ -2035,18 +2140,18 @@ npx mocha test/api-verifyBeforeBody.test.mjs                                    
 
 | 項目 | 值 |
 |---|---|
-| 後端 | 每個 e2e 檔各起一台 `WConverhpServer`(`startServer`),port 由 `test/tools/ports.mjs` 之 `portOf` 向**作業系統配發**(R24;ch309 起,不再有固定埠、不依賴 `w-package-tools-e2e` 之 `reserveE2ePorts`),`pathStaticFiles: '.'` 供頁面與 bundle;頁面 URL 與測試內全部網址皆由實際埠衍生 |
+| 後端 | 每個 e2e 檔各起一台 `WConverhpServer`(`startServer`),port 由 `test/tools/ports.mjs` 之 `portOf` 向**作業系統配發**(R24;2026-11-05 起,不再有固定埠、不依賴 `w-package-tools-e2e` 之 `reserveE2ePorts`),`pathStaticFiles: '.'` 供頁面與 bundle;頁面 URL 與測試內全部網址皆由實際埠衍生 |
 | 前端 | 無前端服務;`buildClientBundle` 於測試時自 `src/WConverhpClient.mjs` 以 rollup 打包至 `test/_tmp/e2e-<pid>/`,`writePage` 寫測試頁 |
 | e2e 執行 | 隨 `npm test` 一併執行;單檔:`npx mocha --no-parallel test/e2e-<flow>.test.mjs --timeout 180000` |
 | 共用實作 | `test/tools/e2e-setup.mjs`(未引用 w-package-tools-e2e:其模組皆為截圖、比對、篩選、生命週期等像素管線,本套件不適用;瀏覽器之啟動依賴 `w-playwright`,R31) |
-| 瀏覽器 | 每 case 一個 fresh browser(`beforeEach` 啟、`afterEach` 關;4 個 e2e 檔共約 43 次),皆為無頭 headless shell(R31):該啟動不觸發 LogonUser,故不採「每檔至多啟動一次」(該限制屬會啟動真 Chrome／Edge／完整 Chromium 之測試檔);日後若改用上列真瀏覽器,須改為每檔 `before` 起、`after` 關,並走 w-playwright 之登入守門與錯誤次數前後比對 |
+| 瀏覽器 | 每 case 一個 fresh browser(`beforeEach` 啟、`afterEach` 關;共 5 個 e2e 檔),皆為無頭 headless shell(R31):該啟動不觸發 LogonUser,故不採「每檔至多啟動一次」(該限制屬會啟動真 Chrome／Edge／完整 Chromium 之測試檔);日後若改用上列真瀏覽器,須改為每檔 `before` 起、`after` 關,並走 w-playwright 之登入守門與錯誤次數前後比對 |
 
 ### 契約映射
 
 | 契約 | 本專案實名 / 模式 | 偏離與依據 |
 |---|---|---|
-| C1 launch wrapper | `launchBrowser()`(`wpw.launchChromium({ headless: true })`,`import wpw from 'w-playwright'`;2026-11-13 pm-cvh 輪起,見 R31) | 不帶確定性渲染旗標:旗標之適用前提為像素比對,本套件無;不指定 `channel`/`executablePath`(Playwright 受管之 headless shell,不觸發 Chromium 之 LogonUser);`autoInstall` 不開(維持現行:缺受管瀏覽器即報錯,取得用 `await wpw.ensureChromium()`) |
-| C2 server lifecycle | `startServer(opt)`(以 `await wsv.ready` 為就緒同步點,啟動失敗即拋錯——2026-11-24 起,原為固定 `delay(1200)`,R30;呼叫端一律給 `pathUploadTemp: test/_tmp/<案名>/`,各檔 `after` 中 `await wsv.stop()` 後刪除,帳本 R28);cleanup 只刪本行程之 `test/_tmp/e2e-<pid>/`,以 `globalThis.after` 註冊 | 每檔各起停自己的伺服器,不需 reuse 偵測 |
+| C1 launch wrapper | `launchBrowser()`(`wpw.launchChromium({ headless: true })`,`import wpw from 'w-playwright'`;2026-11-13 起,見 R31) | 不帶確定性渲染旗標:旗標之適用前提為像素比對,本套件無;不指定 `channel`/`executablePath`(Playwright 受管之 headless shell,不觸發 Chromium 之 LogonUser);`autoInstall` 不開(維持現行:缺受管瀏覽器即報錯,取得用 `await wpw.ensureChromium()`) |
+| C2 server lifecycle | `startServer(opt)`(以 `await wsv.ready` 為就緒同步點,啟動失敗即拋錯——2026-11-24 起,原為固定 `delay(1200)`,R30;呼叫端一律給 `pathUploadTemp: test/_tmp/<案名>/`,各檔 `after` 中 `await wsv.stop()` 後刪除,帳本 R28);cleanup 只刪本行程之 `test/_tmp/e2e-<pid>/`,由每個 e2e 檔於檔案頂層各呼叫一次 `registerCleanup()` 登記(2026-12-24 起;原於模組載入時以 `globalThis.after` 註冊,`--parallel` 下同一工作行程依序執行多個檔而模組只載入一次,登記只屬第一個檔,其後各檔之打包產物遂殘留)。同一工作行程之下一檔見產物不存在即重新打包 | 每檔各起停自己的伺服器,不需 reuse 偵測;新增 e2e 檔而漏呼叫者由 `unit-ruleSites` 擋下 |
 | C3–C5、C10、C12、C15 | 不適用 | 無換設定重啟、無持久資料、無登入與語系、無文字輸入、無動畫容器、畫面無時間戳 |
 | C6–C9、C13 | 不適用 | 無 UI 故無標準圖、紅框、遮罩、pixel 比對與 regen;斷言一律為語意斷言(回傳值、事件數、下載事件、伺服端觀察) |
 | C11 偵測等待 | 頁內以 `await` 公開 API 之結局為主;需等外部條件者以頁內輪詢(如 e2e-abort 之「等第一則事件」) | — |
@@ -2067,8 +2172,8 @@ e2e 檔共 5:`e2e-abort`、`e2e-consoleNoValues`、`e2e-download`、`e2e-execute
 
 ### 專案特有機制
 
-- 「修正前」之瀏覽器端分辨力:Node 之 resolve hook 管不到 rollup 打包,於 `tmp/` 建副本並以 junction 指回 node_modules(經驗 E40;run02 之 `tmp/run02/e2ecopy_run.mjs`)。
-- 瀏覽器 console 之收集(`e2e-consoleNoValues`,2026-11-24 tcv1b 輪):`collectConsole(page)`(`test/tools/e2e-setup.mjs`;須於 `goto` 之前掛)記每則之 `type`、`text` 與**各引數之 `jsonValue()`**,斷言一律依引數(物件引數有哪些鍵與值),不依 `msg.text()` 對物件之展開寫法(隨 Playwright／Chromium 版本而異);`settle()` 先以一次頁內往返為同步點(CDP 事件依序到達,不以固定毫秒等待)。瀏覽器自身對失敗請求另輸出 `type: 'error'` 之 `Failed to load resource`,不屬本套件,僅取 `type: 'log'` 與 wsemi 通報之 `[wsemi …]`。後端回應形狀不合須假後端(`test/tools/fakeApi.mjs`:`startFakeApi({ port, obj, cors })`,與真伺服器同一封包格式;瀏覽器端跨來源須 `cors: true` 回預檢),`api-consoleNoValues` 與 e2e 共用同一份。失敗路徑之造法:後端網址指向無人監聽之埠(`reserved.closed`),只影響目標請求,不用 `page.route` 攔截頁面其他請求。
+- 「修正前」之瀏覽器端分辨力:Node 之 resolve hook 管不到 rollup 打包,於 `tmp/` 建副本並以 junction 指回 node_modules(經驗 E40)。
+- 瀏覽器 console 之收集(`e2e-consoleNoValues`,2026-11-24):`collectConsole(page)`(`test/tools/e2e-setup.mjs`;須於 `goto` 之前掛)記每則之 `type`、`text` 與**各引數之 `jsonValue()`**,斷言一律依引數(物件引數有哪些鍵與值),不依 `msg.text()` 對物件之展開寫法(隨 Playwright／Chromium 版本而異);`settle()` 先以一次頁內往返為同步點(CDP 事件依序到達,不以固定毫秒等待)。瀏覽器自身對失敗請求另輸出 `type: 'error'` 之 `Failed to load resource`,不屬本套件,僅取 `type: 'log'` 與 wsemi 通報之 `[wsemi …]`。後端回應形狀不合須假後端(`test/tools/fakeApi.mjs`:`startFakeApi({ port, obj, cors })`,與真伺服器同一封包格式;瀏覽器端跨來源須 `cors: true` 回預檢),`api-consoleNoValues` 與 e2e 共用同一份。失敗路徑之造法:後端網址指向無人監聽之埠(`reserved.closed`),只影響目標請求,不用 `page.route` 攔截頁面其他請求。
 - 決定性時點(e2e-abort):頁內掛鉤 `Blob.prototype.arrayBuffer`(client 轉換回應本體 = 回應已到、續行未執行)與 `encodeURIComponent`(下載管理器組網址 = 已取得 token、交出前);觸發一次即解除(經驗 E44)。
 
 ### 已知缺口 / 待辦

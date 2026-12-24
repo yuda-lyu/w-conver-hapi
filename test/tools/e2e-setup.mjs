@@ -27,12 +27,10 @@ let projRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 
 let fdTmp = path.resolve(projRoot, 'test', '_tmp')
 
 //fdTmpProc, 本行程專屬之中介夾; 本模組產生之 bundle 與頁面一律落於此
-//why: mocha 之 --parallel 使每個測試檔於獨立 worker process 執行, 而本模組原本假設「同一個 process 內只打包一次」:
-//  ①module 層之 pmBundle 快取跨不了 process, 三個 e2e 檔遂同時打包到同一路徑而互相覆蓋 ——
-//    實測頁面載入到寫入中之半成品, 報 window.tUpload is not a function
-//  ②cleanup 原註冊於 root after 並刪**整個** test/_tmp, 而每個 worker 各有自己的 root after;
-//    先結束者會刪掉他人正在使用之 bundle 與頁面, 連 api 測試之上傳暫存夾(同在 test/_tmp 下)亦一併刪除
-//故各行程各用一個子夾, 且 cleanup 只刪自己的; 代價是每個 e2e 檔各打包一次(可並行, 約數秒)
+//why: mocha 之 --parallel 使測試檔分散於數個 worker process 執行, 各 worker 同時打包到同一路徑會互相覆蓋
+//  (實測頁面載入到寫入中之半成品, 報 window.tUpload is not a function), 刪除整個 test/_tmp 亦會清掉他人正在使用者;
+//故各行程各用一個子夾, 收尾只刪自己的
+//同一 worker 會依序執行多個測試檔, 而本模組於一個行程內只載入一次: 子夾與打包結果由這些檔共用, 收尾則須由每個檔各自登記(見 registerCleanup)
 let fdTmpProc = path.resolve(fdTmp, `e2e-${process.pid}`)
 
 //host, 一律用 127.0.0.1 不用 localhost
@@ -63,7 +61,7 @@ async function launchBrowser() {
  *
  * why 打包而不用 dist/: dist 是另行產製之發佈產物, 與當前 src 可能不同步;
  * e2e 要驗的是「現在 src 在瀏覽器環境的行為」, 故每輪測試自 src 打包。
- * 以 module 層 promise 快取, 同一個 mocha 進程內多個 e2e 檔只打包一次。
+ * 以 module 層 promise 快取, 產物仍在時沿用; --parallel 下前一個檔收尾時已刪除產物, 同一行程之下一個檔即重新打包(約數秒)。
  */
 let pmBundle = null
 function buildClientBundle() {
@@ -202,7 +200,7 @@ function collectConsole(page) {
  * 清除本行程之中介資料
  * 只刪本模組於本行程建立者(test/_tmp/e2e-<pid>/), 不動 fixture (test/1mb.7z 等), 亦不動他人之中介資料
  *
- * why 不刪整個 test/_tmp: `--parallel` 下每個測試檔於獨立 worker process 執行, 各有自己的 root after ——
+ * why 不刪整個 test/_tmp: `--parallel` 下數個 worker process 同時執行不同之測試檔 ——
  * 刪整個資料夾會使先結束者清掉他人正在使用之 bundle 與頁面, 連 api 測試之上傳暫存夾(同在 test/_tmp 下)亦一併刪除
  */
 function cleanup() {
@@ -212,8 +210,14 @@ function cleanup() {
     catch (err) {}
 }
 
-//以 root after 註冊, 由框架於全部測試結束後觸發
-if (typeof globalThis.after === 'function') {
+
+/**
+ * 登記收尾: 每個 e2e-*.test.mjs 於檔案頂層各呼叫一次(由 test/unit-ruleSites.test.mjs 鎖住)
+ *
+ * why 由測試檔呼叫而非於本模組載入時登記: --parallel 下每個測試檔各有自己的 root suite, 而同一 worker 依序執行多個檔時本模組只載入一次,
+ * 載入時登記者只屬第一個 e2e 檔; 其後之檔重新打包所產生之子夾無人清除(實測每輪殘留數個 e2e-<pid>)
+ */
+function registerCleanup() {
     globalThis.after(function() {
         cleanup()
     })
@@ -228,8 +232,8 @@ if (typeof globalThis.after === 'function') {
 //  writePage        寫出一個載入 client 之測試頁, 回傳其網址路徑
 //  startServer      起一個 WConverhpServer 並等其就緒(wsv.ready, 不以固定毫秒等待)
 //  collectConsole   收集頁面之 console 訊息(含各引數之 jsonValue), 回 { settle }
-//why cleanup 不在此列: 它是本檔於 globalThis.after 內自行註冊之收尾(見上方), 三個 e2e 檔皆未取用 ——
-//  匯出一個沒有外部使用者之成員, 只是讓讀者以為「我需要自己呼叫它」(帳本 R23)
+//  registerCleanup  登記本行程中介夾之收尾, 每個 e2e 檔於檔案頂層各呼叫一次
+//why cleanup 不在此列: 其只由 registerCleanup 使用, 測試檔不需自行呼叫(帳本 R23)
 let r = {
     HOST,
     projRoot,
@@ -238,6 +242,7 @@ let r = {
     writePage,
     startServer,
     collectConsole,
+    registerCleanup,
 }
 
 

@@ -21,11 +21,11 @@ let listenOrigOfFile = net.Server.prototype.listen
  *   - client timeout: Infinity → axios 於請求送出前即拋 error trying to parse config.timeout to int, 伺服器 0 次呼叫(每個請求都失敗)
  *   - client retryMain/retryUpload/retryDownload: Infinity → 重試迴圈之終止條件 n > retry 永不成立
  *   - client sizeSlice: Infinity → 切片數算成 0
- *   - server sizeSlice/sizeMsg: Infinity → hapi 拒絕 payload.maxBytes 為 Infinity, 伺服器啟動失敗; server port: Infinity → 建構即拋錯; server delayForSlice: Infinity → cint 後 setTimeout 溢位成 1ms
+ *   - server sizeSlice/sizeMsg: Infinity → 當時直接作為 hapi 之 payload.maxBytes 而被拒絕, 伺服器啟動失敗(2026-12-24 起上限改由本套件判定, Infinity 等同不限制, 仍須視為無效); server port: Infinity → 建構即拋錯; server delayForSlice: Infinity → cint 後 setTimeout 溢位成 1ms
  * retryUpload 之 Infinity 與其餘二者走同一述詞與同一重試迴圈, 因其預設 10 次之退避逾 6 分鐘, 不於此以 api 驗證, 由 test/unit-intSafe 之述詞測試涵蓋; server port 為避免綁定預設 8080 亦僅由述詞測試涵蓋
  *
  * 第二輪修正另補「有限但超出安全整數範圍」與「超出各 sink 值域上限」兩類:
- *   - Number.MAX_SAFE_INTEGER+1 交給 hapi 之 payload.maxBytes 會以「must be a safe number」於伺服器建構時同步拋錯
+ *   - Number.MAX_SAFE_INTEGER+1 之 sizeSlice/sizeMsg 當時直接作為 hapi 之 payload.maxBytes 而於伺服器建構時同步拋錯(must be a safe number); 現已不交給 hapi, 惟超出安全整數者其大小比較不可靠, 仍須視為無效
  *   - 2^31 交給計時器會溢位: server delayForSlice 變成 1ms 而失去節流作用, client timeout 則於 20ms 即以「timeout of 2147483648ms exceeded」拒絕(預期為 24.9 日)
  */
 describe('api-optionsRange', function() {
@@ -43,7 +43,7 @@ describe('api-optionsRange', function() {
 
     before(async function() {
 
-        //伺服器三個整數選項皆給 Infinity, 須取預設而非啟動失敗
+        //伺服器五個整數選項皆給 Infinity, 須取預設而非啟動失敗
         wsv = new WConverhpServer({
             port,
             apiName: 'api',
@@ -51,7 +51,9 @@ describe('api-optionsRange', function() {
             pathUploadTemp,
             sizeSlice: Infinity,
             sizeMsg: Infinity,
+            maxNodes: Infinity,
             delayForSlice: Infinity,
+            checkTimeoutMs: Infinity,
             verifyConn: async({ authorization }) => {
                 return w.isestr(w.strdelleft(authorization, 7))
             },

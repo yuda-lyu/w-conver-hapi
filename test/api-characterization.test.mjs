@@ -221,10 +221,11 @@ describe('api-characterization', function() {
         assert.strict.deepEqual(errs[0].includes('invalid request packet'), true, errs[0])
     })
 
-    it('[鎖定 #25] 錯誤訊息回顯之請求端可控字串含非法標頭值時, 須略過 Return-Msg 而非回裸 500', async function() {
+    it('[已改判 #25] 請求端可控之 mode 不回顯: 訊息固定為 invalid mode in payload, 故 Return-Msg 恆可送出', async function() {
         this.timeout(20000)
-        //mode 會被回顯進 invalid mode[...] 之訊息, 該訊息同時進 Return-Msg 標頭
-        for (let mode of ['a\r\nX-Injected: 1', '中文模式']) {
+        //改判理由: 原鎖定「mode 回顯進訊息, 其值不可作為標頭值者略過 Return-Msg」; 回前端之訊息改為不帶請求值(帳本 R17)後, 三種值所得完全相同。
+        //「非法標頭值須略過該標頭而非回裸 500」仍為有效規則(帳本 R2): 現行回前端之錯誤訊息皆為套件自產之固定字串, 自外部已無從觸發, 由 unit-ruleSites 之靜態鎖維持
+        for (let mode of ['a\r\nX-Injected: 1', '中文模式', 'bad-mode']) {
             let r = await fetch(`http://127.0.0.1:${port}/api/ulctr`, {
                 method: 'POST',
                 headers: { 'Authorization': 'Bearer t', 'Content-Type': 'application/json' },
@@ -232,22 +233,11 @@ describe('api-characterization', function() {
             })
             let buf = Buffer.from(await r.arrayBuffer())
             let tag = `mode=${JSON.stringify(mode)} status=${r.status}`
-            assert.strict.deepEqual(r.status, 200, `${tag} —— 不得為裸 HTTP 500`)
+            assert.strict.deepEqual(r.status, 200, tag)
             assert.strict.deepEqual(r.headers.get('return-type'), 'error', tag)
-            assert.strict.deepEqual(r.headers.get('return-msg'), null, `${tag} —— 非法標頭值須略過該標頭`)
-            //完整訊息仍在本體, 前端解析本體即可取得
-            let o = u8arr2obj(new Uint8Array(buf))
-            assert.strict.deepEqual(o.error.indexOf('invalid mode[') === 0, true, JSON.stringify(o))
+            assert.strict.deepEqual(r.headers.get('return-msg'), 'invalid mode in payload', tag)
+            assert.strict.deepEqual(u8arr2obj(new Uint8Array(buf)), { error: 'invalid mode in payload', retryable: false }, tag)
         }
-
-        //對照組: 合法標頭值須照常送出 Return-Msg
-        let r2 = await fetch(`http://127.0.0.1:${port}/api/ulctr`, {
-            method: 'POST',
-            headers: { 'Authorization': 'Bearer t', 'Content-Type': 'application/json' },
-            body: JSON.stringify({ mode: 'bad-mode' }),
-        })
-        await r2.arrayBuffer()
-        assert.strict.deepEqual(r2.headers.get('return-msg'), 'invalid mode[bad-mode] in payload')
     })
 
     it('[凍結待修] 多重形狀錯誤時三路由之訊息由各自檢核順序決定: /dw 與 /dwgfn 回 invalid filename, /dwgf 回 invalid fileSize, 各恰一則事件', async function() {
@@ -350,9 +340,9 @@ describe('api-characterization', function() {
         assert.strict.deepEqual(handlerSeen.includes('apiDownload'), true, 'handler 事件須早於參數檢核而仍被發出')
     })
 
-    it('[鎖定] 請求參數之刻意寬鬆: chunkIndex 為超出安全整數之值仍被接受並落地', async function() {
+    it('[已改判] chunkIndex 為超出安全整數之值: 拒絕且不落地', async function() {
         this.timeout(20000)
-        //此為五輪裁定之刻意設計(見 CLAUDE.md 之「規則帳本」R4 站點 14-16), 重構時不得「順手統一」改嚴
+        //改判理由: 原鎖定五輪裁定之刻意寬鬆(帳本 R4 站點 14-16); 2026-12-24 主控裁定改為須為十進位整數字面且為安全整數, 值域見 api-sliceNumbers
         let r = await fetch(`http://127.0.0.1:${port}/api/slc`, {
             method: 'POST',
             headers: {
@@ -366,9 +356,9 @@ describe('api-characterization', function() {
         })
         let buf = Buffer.from(await r.arrayBuffer())
         let o = u8arr2obj(new Uint8Array(buf))
-        assert.strict.deepEqual(w.haskey(o, 'success'), true, `超大 chunkIndex 須仍被接受(刻意寬鬆): ${JSON.stringify(o)}`)
-        let fps = fs.readdirSync(pathUploadTemp).filter((v) => v.indexOf('chartest01_') === 0)
-        assert.strict.deepEqual(fps.length, 1, `須落地一個切片檔: ${JSON.stringify(fps)}`)
+        assert.strict.deepEqual(o, { error: 'invalid chunkIndex in headers', retryable: false })
+        let fps = fs.readdirSync(pathUploadTemp).filter((v) => v.includes('chartest01'))
+        assert.strict.deepEqual(fps, [], '不得落地任何檔案')
     })
 
     it('[鎖定 #29 之防線] 外部 serverHapi 設 json.replacer 時, download 本體不套用該政策; number 型別須可下載', async function() {

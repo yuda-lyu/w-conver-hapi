@@ -6,8 +6,10 @@ import wPorts from './tools/ports.mjs'
 import wFakeApi from './tools/fakeApi.mjs'
 
 let { portOf, reserved } = wPorts
-let { HOST, projRoot, launchBrowser, buildClientBundle, writePage, startServer, collectConsole } = setup
+let { HOST, projRoot, launchBrowser, buildClientBundle, writePage, startServer, collectConsole, registerCleanup } = setup
 let { startFakeApi } = wFakeApi
+
+registerCleanup()
 
 
 /**

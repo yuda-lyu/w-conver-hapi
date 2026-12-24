@@ -431,7 +431,7 @@ describe('api-consoleNoValues', function() {
             let cp = capture()
             let wo = null
             try {
-                wo = await mkServer({ port: portCors, pathUploadTemp: pathUploadTempFun, corsOrigins: [123] })
+                wo = await mkServer({ port: portCors, pathUploadTemp: pathUploadTempFun, verifyConn: () => true, corsOrigins: [123] })
                 wo.on('error', () => {})
                 await wo.ready
             }
@@ -585,7 +585,7 @@ describe('api-consoleNoValues', function() {
             let getBoom = () => {
                 throw new Error('boom')
             }
-            let o = { port: portCors, apiName: 'api', pathUploadTemp: pathUploadTempFun }
+            let o = { port: portCors, apiName: 'api', pathUploadTemp: pathUploadTempFun, verifyConn: () => true } //未給 verifyConn 者另有一則提示(見 api-optionsNotice)
             Object.defineProperty(o, 'logDetail', { get: getBoom, enumerable: true })
             Object.defineProperty(o, 'funLog', { get: getBoom, enumerable: true })
             let wo = null
@@ -711,7 +711,7 @@ describe('api-consoleNoValues', function() {
             let cp = capture()
             let wo = null
             try {
-                wo = await mkServer({ port: portCors, pathUploadTemp: pathUploadTempFun, funLog: (label, safe, detail) => got.push({ label, safe, detail }) })
+                wo = await mkServer({ port: portCors, pathUploadTemp: pathUploadTempFun, verifyConn: () => true, funLog: (label, safe, detail) => got.push({ label, safe, detail }) }) //未給 verifyConn 者另有一則提示(見 api-optionsNotice)
                 wo.on('error', () => {})
                 await wo.ready
             }

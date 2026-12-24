@@ -101,6 +101,8 @@ let alloc = [
     ['api-hostileRequestJson', 1, ''],
     ['api-hostileValueProbe', 2, '主伺服器 + 依序起停之選項伺服器(同埠 await stop 後重用)'],
     ['api-mainMaxBytes', 2, '主伺服器 + 預設值伺服器'],
+    ['api-maxNodes', 1, '前端不重試之對照'],
+    ['api-maxSizeUpload', 1, '前端不重試之對照'],
     ['api-noListener', 3, '每次 mkServer 起一台, 共三台'],
     ['api-noRetry', 2, ''],
     ['api-optionsNumericString', 1, ''],
@@ -147,9 +149,16 @@ let alloc = [
     ['unit-toolgBuild', 1, '建置產物 client 於 nodejs 下載之假伺服器'],
     ['api-sliceParallel', 1, '外部 serverHapi(以其 response 事件觀察請求終結)'],
     ['api-downloadAtomic', 1, ''],
+    ['api-overLimit', 6, '自建伺服器 + 外部 serverHapi + 外部之 routes 設定四種'],
     ['api-verifyBeforeBody', 3, '自建伺服器 + 外部 serverHapi + 限制記憶體之子行程伺服器'],
     ['api-controlBody', 4, '預設上限 + sizeMsg 較小 + 外部 serverHapi(另有 payload.failAction) + 無暫存夾之伺服器'],
     ['api-uploadToken', 1, ''],
+    ['api-verifyTimeout', 1, '只以未啟動之外部 serverHapi 與 inject 驗, 不監聽'],
+    ['api-uploadUnreadable', 2, '主伺服器 + 對切片請求製造網路失敗之轉送伺服器'],
+    ['api-sliceNumbers', 1, '只以未啟動之外部 serverHapi 與 inject 驗, 不監聽'],
+    ['api-replyFixedMessage', 2, '外部 serverHapi(包裝切片路由以取處理函數之回傳值) + 收取本體時拋錯之子行程伺服器'],
+    ['api-missRoute', 6, '三種設定(CORS 全開 + 限定來源 + 停用)各一台自建伺服器與一台純 hapi 之對照'],
+    ['api-optionsNotice', 1, '自建伺服器(其餘以未啟動之外部 serverHapi 與 inject 驗)'],
 ]
 
 //slots, 各檔之配額與(首次取用時才取得之)埠: name -> { count, ports }

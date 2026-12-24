@@ -29,7 +29,7 @@
 <nav >
     
     
-    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WConverhpClient.html">WConverhpClient</a><ul class='methods'><li data-type='method'><a href="WConverhpClient.html#download">download</a></li><li data-type='method'><a href="WConverhpClient.html#execute">execute</a></li><li data-type='method'><a href="WConverhpClient.html#upload">upload</a></li></ul></li><li><a href="WConverhpServer.html">WConverhpServer</a></li></ul><h3>Global</h3><ul><li><a href="global.html#attempt">attempt</a></li><li><a href="global.html#buildDownloadSource">buildDownloadSource</a></li><li><a href="global.html#callApp">callApp</a></li><li><a href="global.html#canonProtocolValue">canonProtocolValue</a></li><li><a href="global.html#destroyStreamRead">destroyStreamRead</a></li><li><a href="global.html#encodeOut">encodeOut</a></li><li><a href="global.html#encodeStrict">encodeStrict</a></li><li><a href="global.html#genAbortScope">genAbortScope</a></li><li><a href="global.html#hasPipe">hasPipe</a></li><li><a href="global.html#isAbortSignal">isAbortSignal</a></li><li><a href="global.html#isCallbackFun">isCallbackFun</a></li><li><a href="global.html#isSafeId">isSafeId</a></li><li><a href="global.html#isValidFileSize">isValidFileSize</a></li><li><a href="global.html#isValidHeaderValue">isValidHeaderValue</a></li><li><a href="global.html#noListenerOf">noListenerOf</a></li><li><a href="global.html#normalizeUploadInput">normalizeUploadInput</a></li><li><a href="global.html#parseControlPacket">parseControlPacket</a></li><li><a href="global.html#probeReadable">probeReadable</a></li><li><a href="global.html#readDownloadFields">readDownloadFields</a></li><li><a href="global.html#responseU8aStream">responseU8aStream</a></li><li><a href="global.html#responseU8aStreamWithError">responseU8aStreamWithError</a></li><li><a href="global.html#retryDelay">retryDelay</a></li><li><a href="global.html#retryOnBusy">retryOnBusy</a></li><li><a href="global.html#sanitizeFilename">sanitizeFilename</a></li><li><a href="global.html#st200">st200</a></li><li><a href="global.html#validDownloadField">validDownloadField</a></li></ul>
+    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WConverhpClient.html">WConverhpClient</a><ul class='methods'><li data-type='method'><a href="WConverhpClient.html#download">download</a></li><li data-type='method'><a href="WConverhpClient.html#execute">execute</a></li><li data-type='method'><a href="WConverhpClient.html#upload">upload</a></li></ul></li><li><a href="WConverhpServer.html">WConverhpServer</a></li></ul><h3>Global</h3><ul><li><a href="global.html#attempt">attempt</a></li><li><a href="global.html#buildDownloadSource">buildDownloadSource</a></li><li><a href="global.html#callApp">callApp</a></li><li><a href="global.html#canonProtocolValue">canonProtocolValue</a></li><li><a href="global.html#destroyStreamRead">destroyStreamRead</a></li><li><a href="global.html#drainPayload">drainPayload</a></li><li><a href="global.html#encodeOut">encodeOut</a></li><li><a href="global.html#encodeStrict">encodeStrict</a></li><li><a href="global.html#genAbortScope">genAbortScope</a></li><li><a href="global.html#hasBody">hasBody</a></li><li><a href="global.html#hasPipe">hasPipe</a></li><li><a href="global.html#isAbortSignal">isAbortSignal</a></li><li><a href="global.html#isCallbackFun">isCallbackFun</a></li><li><a href="global.html#isSafeId">isSafeId</a></li><li><a href="global.html#isValidFileSize">isValidFileSize</a></li><li><a href="global.html#isValidHeaderValue">isValidHeaderValue</a></li><li><a href="global.html#noListenerOf">noListenerOf</a></li><li><a href="global.html#normalizeUploadInput">normalizeUploadInput</a></li><li><a href="global.html#parseControlPacket">parseControlPacket</a></li><li><a href="global.html#parseCount">parseCount</a></li><li><a href="global.html#probeReadable">probeReadable</a></li><li><a href="global.html#readDownloadFields">readDownloadFields</a></li><li><a href="global.html#responseU8aStream">responseU8aStream</a></li><li><a href="global.html#responseU8aStreamWithError">responseU8aStreamWithError</a></li><li><a href="global.html#retryDelay">retryDelay</a></li><li><a href="global.html#retryOnBusy">retryOnBusy</a></li><li><a href="global.html#sanitizeFilename">sanitizeFilename</a></li><li><a href="global.html#st200">st200</a></li><li><a href="global.html#validDownloadField">validDownloadField</a></li></ul>
     
 </nav>
 
@@ -82,7 +82,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WConverhpServer.mjs.html">WConverhpServer.mjs</a>, <a href="WConverhpServer.mjs.html#line950">line 950</a>
+        <a href="WConverhpServer.mjs.html">WConverhpServer.mjs</a>, <a href="WConverhpServer.mjs.html#line1046">line 1046</a>
     </li></ul></dd>
     
 
@@ -259,7 +259,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入Hapi伺服器所在port正整數，預設8080，須為1至65535。埠被占用等啟動失敗時不拋出，以error事件通知。本套件各整數選項(port、sizeSlice、sizeMsg、delayForSlice)須為安全整數(Number.isSafeInteger)，Infinity與超出安全範圍者(如Number.MAX_SAFE_INTEGER+1)一律視為無效取預設；另各依其用途有值域上限(port為65535、delayForSlice為計時器上限2147483647)，超過者亦取預設。給予serverHapi時不作用</p></td>
+            <td class="description last"><p>輸入Hapi伺服器所在port正整數，預設8080，須為1至65535。埠被占用等啟動失敗時不拋出，以error事件通知。本套件各整數選項(port、sizeSlice、sizeMsg、maxNodes、delayForSlice、checkTimeoutMs)須為安全整數(Number.isSafeInteger)，亦接受十進位之數字字串，Infinity與超出安全範圍者(如Number.MAX_SAFE_INTEGER+1)、十六進位等前綴寫法(如'0x10')一律視為無效取預設；另各依其用途有值域上限(port為65535、delayForSlice與checkTimeoutMs為計時器上限2147483647)，超過者亦取預設。上列選項與apiName、tokenType給了而無效時靜默取預設，要於主控台得知請給debug:true。給予serverHapi時不作用</p></td>
         </tr>
 
     
@@ -539,7 +539,87 @@
                 </td>
             
 
-            <td class="description last"><p>輸入單次請求本體大小上限整數，單位為Byte，預設為100<em>1024</em>1024。適用於除切片上傳(/slc)外之各API，此類請求須將整個本體讀入記憶體，故一律於verifyConn通過後才讀取。/main以本值為上限；/ulctr、/dwgfn、/dw之本體只為少量JSON，另有固定上限而取其與本值之小者：/ulctr為16MB(最大者為切片雜湊清單，每片約36位元組，16MB約可容46萬片，以預設sizeSlice計約為450GB之檔案，更大之檔案須前後端一併加大sizeSlice)，/dwgfn與/dw為64KB。超過上限會回應413且不觸發execute/upload/download事件(請求帶Content-Length者於進入路由前即只憑標頭被拒，亦不觸發verifyConn與handler事件；無Content-Length之chunked本體則於verifyConn通過後讀入時判定，故verifyConn與handler事件已觸發)。/ulctr、/dwgfn、/dw之本體須為未壓縮之JSON物件：Content-Encoding有給而非identity、Content-Type有給而非application/json(含application/*+json)、非JSON、頂層非物件或含__proto__鍵者，皆回應invalid request packet並發一則error事件。切片上傳之單次請求上限為sizeSlice，大檔案總大小不受此限制，請改用upload</p></td>
+            <td class="description last"><p>輸入單次請求本體大小上限整數，單位為Byte，預設為100<em>1024</em>1024。適用於除切片上傳(/slc)外之各API，此類請求須將整個本體讀入記憶體，故一律於verifyConn通過後才讀取。/main以本值為上限；/ulctr、/dwgfn、/dw之本體只為少量JSON，另有固定上限而取其與本值之小者：/ulctr為16MB(最大者為切片雜湊清單，每片約36位元組，16MB約可容46萬片，以預設sizeSlice計約為450GB之檔案，更大之檔案須前後端一併加大sizeSlice)，/dwgfn與/dw為64KB。超過上限會回應413且不觸發execute/upload/download事件；一律於verifyConn通過後才判定(故verifyConn與handler事件已觸發)，並收下剩餘本體而丟棄(不存、不解析)，收完或滿60秒才回應，使前端能收到413而不是連線中斷。未通過verifyConn者不論本體大小與Content-Type皆立即回應permission denied而不收本體，此時本體仍在傳送之前端可能只得到連線中斷；唯Content-Length大於Number.MAX_SAFE_INTEGER者於verifyConn之前即回應413並關閉連線(大於2^64-1者由Node於剖析標頭時即回應400)，同樣不收本體。/main與/slc之本體為本套件之二進位內容，不檢查Content-Type；/ulctr、/dwgfn、/dw之本體須為未壓縮之JSON物件：Content-Encoding有給而非identity、Content-Type有給而非application/json(含application/*+json)、非JSON、頂層非物件或含__proto__鍵者，皆回應invalid request packet並發一則error事件。切片上傳之單次請求上限為sizeSlice，大檔案總大小不受此限制，請改用upload</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>maxNodes</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Integer</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>5000000</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入/main請求封包之元素數上限正整數，預設5000000。元素數為封包主區塊(去除二進位段之JSON文字)中字串以外之「{」「[」「,」之個數，字串內容與型別陣列等二進位資料不計。超過者於解析之前即拒絕：回應too many elements in payload(前端不重試)、發一則error事件、不觸發execute事件。sizeMsg只限位元組數，而大量極小元素之封包解析後所需之記憶體遠大於本體：5000000個元素之較差形狀(巢狀之單鍵物件)依實測推估約需2GB記憶體(由較少元素之實測按比例推估，未以5000000個實跑)，解析期間行程不處理其他請求，記憶體較小之主機請調低。一般紀錄資料每元素約5至19位元組，須傳送大量數值者請改用型別陣列(如Float64Array、Uint8Array，不計入元素數)，或調高本選項</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>maxSizeUpload</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Integer</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>null</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入單一上傳檔案之大小上限正整數，單位為Byte，預設null為不限制。超過者於寫入任何檔案之前即拒絕：回應file is too large(前端不重試)，不發error事件、不觸發upload事件。切片請求與合併請求以切片總數判定(上限為maxSizeUpload除以sizeSlice之無條件進位)，故實際可落地之大小至多超出本值不足一個切片。只限單一檔案：檔案總量、同時上傳數與暫存資料夾之清理仍由應用端負責。有給但無效(非正之安全整數；可用十進位之數字字串，十六進位等前綴寫法視為無效)時不會退回不限制：發一則error事件，上傳相關請求一律以錯誤訊息'upload is unavailable'拒絕且前端不重試，其他功能不受影響</p></td>
         </tr>
 
     
@@ -579,7 +659,47 @@
                 </td>
             
 
-            <td class="description last"><p>輸入呼叫API時檢測函數，可為sync或async函數，回傳(或resolve)嚴格等於true才放行，回傳其他值、拋錯或reject一律視為不通過而回應permission denied，預設()=&gt;{return true}。未給(undefined或null)時全部放行；有給但非函數(如false、字串、物件)時本套件之API一律拒絕(permission denied)並發一則error事件，不會退回全部放行；async generator函數(async function*，呼叫只回傳AsyncGenerator物件而永遠得不到true)與讀取即拋錯之值(如已撤銷之Proxy、讀Symbol.toStringTag即拋之函數)亦屬非函數，同此處置且不會被呼叫。呼叫時各API之請求本體皆尚未讀取(參數req為hapi之請求物件，POST者其req.payload為未讀取之串流)，通過後本套件才讀取，故請以authorization、query、headers判定，不可讀取或消耗req.payload。作用於本套件之API，不作用於靜態檔案(見useInert)</p></td>
+            <td class="description last"><p>輸入呼叫API時檢測函數，可為sync或async函數，回傳(或resolve)嚴格等於true才放行，回傳其他值、拋錯、reject或逾checkTimeoutMs仍未落定一律視為不通過而回應permission denied，預設()=&gt;{return true}。未給(undefined或null，含鍵名拼錯)時全部放行，並於建構時輸出一則提示(no verification is set...，見logDetail與funLog)；刻意公開者請明給()=&gt;true即不提示。有給但非函數(如false、字串、物件)時本套件之API一律拒絕(permission denied)並發一則error事件，不會退回全部放行；async generator函數(async function*，呼叫只回傳AsyncGenerator物件而永遠得不到true)與讀取即拋錯之值(如已撤銷之Proxy、讀Symbol.toStringTag即拋之函數)亦屬非函數，同此處置且不會被呼叫。呼叫時各API之請求本體皆尚未讀取(參數req為hapi之請求物件，POST者其req.payload為未讀取之串流)，通過後本套件才讀取，故請以authorization、query、headers判定，不可讀取或消耗req.payload。作用於本套件之API，不作用於靜態檔案(見useInert)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>checkTimeoutMs</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Integer</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>10000</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入等候verifyConn所回Promise之時限正整數，單位ms，預設10000，須為1至2147483647。逾時視為不通過：回應permission denied並發一則error事件(verifyConn error for apiType[...]: timeout[...ms])，其後才得到之結果(含true)不採用。只對回傳Promise者有效；同步函數執行中無法中斷，不受此限，須自行避免長時間執行。已開始之等候不隨連線中斷或stop而取消：verifyConn之Promise一直未落定時，行程於stop完成後最長延後本時限才會自行結束，故不宜設得過大</p></td>
         </tr>
 
     
@@ -666,6 +786,46 @@
 
         <tr>
             
+                <td class="name"><code>debug</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>false</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入是否對「給了而無效因此改用預設」之選項輸出提示，須為true才生效，預設false。適用於port、apiName、tokenType、sizeSlice、sizeMsg、maxNodes、delayForSlice、checkTimeoutMs，另對未宣告之鍵名(如誤拼之verifyconn)提示。提示只含鍵名、應為之種類與所用之預設，不含傳入之值；有給funLog者交給它，否則以console.warn輸出；同一鍵每個行程只提示一次。只影響輸出，不影響各選項之採用值</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
                 <td class="name"><code>logDetail</code></td>
             
 
@@ -699,7 +859,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入診斷輸出是否於console改輸出遮罩後之細節，須為true才生效，預設false。本套件於console之診斷輸出(應用端監聽器或verifyConn拋錯、本體接收中斷、切片寫入失敗、合併失敗、啟動/路由註冊/停止失敗、無效選項等)預設一律只輸出固定詞彙與安全摘要(錯誤類別與代碼、第幾片/共幾片、型別與鍵名形狀)，不輸出錯誤訊息原文、堆疊、請求內容(如queueId、packageId)與伺服器路徑；細節仍以error事件通知應用端(不受本選項影響)。true時改輸出經wsemi遮罩(憑證鍵名之值與token=值等憑證樣式)後之細節，其餘內容原樣，故不宜長期開啟</p></td>
+            <td class="description last"><p>輸入診斷輸出是否於console改輸出遮罩後之細節，須為true才生效，預設false。本套件於console之診斷輸出(應用端監聽器或verifyConn拋錯、未設定verifyConn之提示、本體接收中斷、切片寫入失敗、合併失敗、啟動/路由註冊/停止失敗、無效選項等)預設一律只輸出固定詞彙與安全摘要(錯誤類別與代碼、第幾片/共幾片、型別與鍵名形狀)，不輸出錯誤訊息原文、堆疊、請求內容(如queueId、packageId)與伺服器路徑；細節仍以error事件通知應用端(不受本選項影響)。true時改輸出經wsemi遮罩(憑證鍵名之值與token=值等憑證樣式)後之細節，其餘內容原樣，故不宜長期開啟</p></td>
         </tr>
 
     
@@ -739,7 +899,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入診斷輸出函數，格式為(label, safe, detail)=&gt;{}，預設null。給函數時本套件之診斷輸出(同logDetail所列，含啟動訊息'Server running at: ...')只交給它而不寫console(傳入()=&gt;{}即關閉console輸出；logDetail不作用)；label為固定詞彙之字串，safe為安全摘要純物件(可能為undefined)，detail為遮罩後之細節(該則診斷無細節時不傳)。其拋錯與回傳值(含rejection)皆忽略，不影響請求與結果</p></td>
+            <td class="description last"><p>輸入診斷輸出函數，格式為(label, safe, detail)=&gt;{}，預設null。給函數時本套件之診斷輸出(同logDetail所列，含啟動訊息'Server running at: ...'與debug之提示)只交給它而不寫console(傳入()=&gt;{}即關閉console輸出；logDetail不作用)；label為固定詞彙之字串，safe為安全摘要純物件(可能為undefined)，detail為遮罩後之細節(該則診斷無細節時不傳)。其拋錯與回傳值(含rejection)皆忽略，不影響請求與結果</p></td>
         </tr>
 
     
@@ -779,7 +939,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入外部提供之Hapi伺服器物件，預設null。給予時本套件只於其上註冊通訊路由(不啟動伺服器、不註冊@hapi/inert)，故port、useInert、pathStaticFiles、corsOrigins不作用，跨域與靜態檔案由外部提供者自行設定；外部提供者須自行於其routes.cors設定additionalExposedHeaders含Return-Type、Return-Msg、Return-Retryable、Content-Disposition，否則前端(browser)與API不同源時download會失效。路由註冊失敗(如與既有路由衝突)時以error事件通知，已註冊之部分路由不會回復。此模式下伺服器之生命週期由外部提供者擁有，請勿呼叫回傳物件之stop：其會停止整台外部伺服器(含其上之其他路由)，並觸發外部伺服器之onPreStop、onPostStop擴充與stop事件(即使外部伺服器尚未啟動)；外部伺服器啟動期間呼叫則被hapi拒絕而以error事件通知</p></td>
+            <td class="description last"><p>輸入外部提供之Hapi伺服器物件，預設null。給予時本套件只於其上註冊通訊路由與一個onRequest擴充(只對請求目標不含路徑者回應400，其餘放行)，不啟動伺服器、不註冊@hapi/inert，故port、useInert、pathStaticFiles、corsOrigins不作用，跨域與靜態檔案由外部提供者自行設定；外部提供者須自行於其routes.cors設定additionalExposedHeaders含Return-Type、Return-Msg、Return-Retryable、Content-Disposition，否則前端(browser)與API不同源時download會失效。外部伺服器之routes.payload設定不影響本套件之各API；以routes.ext設定或以server.ext註冊之onPreAuth照常執行，惟以server.rules之處理函數回傳ext.onPreAuth者不作用於本套件之五條POST路由，須改以前兩者為之；未命中任何路由之請求由外部伺服器自行處置(自建伺服器則於收取本體之前即回應404，帶本體之OPTIONS亦同)；本體超過上限之413為一般回應而非hapi之Boom，於onPreResponse以isBoom統一改寫錯誤者不會收到，須改看狀態碼。路由註冊失敗(如與既有路由衝突)時以error事件通知，已註冊之部分路由不會回復。此模式下伺服器之生命週期由外部提供者擁有，請勿呼叫回傳物件之stop：其會停止整台外部伺服器(含其上之其他路由)，並觸發外部伺服器之onPreStop、onPostStop擴充與stop事件(即使外部伺服器尚未啟動)；外部伺服器啟動期間呼叫則被hapi拒絕而以error事件通知</p></td>
         </tr>
 
     
@@ -871,7 +1031,7 @@
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 23 2026 20:00:37 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 24 2026 15:39:45 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

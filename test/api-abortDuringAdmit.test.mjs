@@ -241,15 +241,16 @@ describe('api-abortDuringAdmit', function() {
 
         }
 
-        it('五條 POST 路由之 hapi 本體設定: 皆為未讀取之串流、不解析、不限接收時間(大檔與慢速連線不得被中斷)、失敗採 hapi 預設處置', function() {
+        it('五條 POST 路由之 hapi 本體設定: 皆為未讀取之串流、不解析、不限接收時間(大檔與慢速連線不得被中斷)、不解讀亦不篩選 Content-Type、失敗採 hapi 預設處置', function() {
             let r = {}
             for (let rt of server.table().filter((v) => v.method === 'post')) {
-                let { output, parse, timeout, failAction } = rt.settings.payload
-                r[rt.path] = { output, parse, timeout, failAction }
+                let { output, parse, timeout, override, allow, failAction, maxBytes } = rt.settings.payload
+                r[rt.path] = { output, parse, timeout, override, allow, failAction, maxBytes }
             }
             let expect = {}
             for (let k of Object.keys(allRoutes).filter((v) => allRoutes[v].reqBody !== 'none')) {
-                expect[`/api/${k}`] = { output: 'stream', parse: false, timeout: false, failAction: 'error' }
+                let mime = allRoutes[k].reqBody === 'json' ? 'application/json' : 'application/octet-stream'
+                expect[`/api/${k}`] = { output: 'stream', parse: false, timeout: false, override: mime, allow: [mime], failAction: 'error', maxBytes: Number.MAX_SAFE_INTEGER }
             }
             assert.strict.deepEqual(r, expect)
         })

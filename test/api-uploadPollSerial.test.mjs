@@ -59,7 +59,7 @@ describe('api-uploadPollSerial', function() {
     })
 
     it('應用端 upload 監聽器連續 reject 時須持續重試直到接受, 且同一時間在途之查詢恆為 1 條', async function() {
-        this.timeout(40000)
+        this.timeout(170000)
         let wo = new WConverhpClient({ url: `http://127.0.0.1:${port}`, apiName: 'api', getToken: () => 't', sizeSlice, retryUpload: 1 }) //每條 send 重試 1 次(共 2 次), 鏈長約 1.5+1+1.5 秒 > 2 秒 tick, 未序列化必重疊
         wo.on('error', () => {})
         let t0 = Date.now()
@@ -68,7 +68,7 @@ describe('api-uploadPollSerial', function() {
         assert.strict.deepEqual(r, 'accepted') //重試仍須觸發, 直到應用端接受
         assert.strict.deepEqual(nUpload, 4, `nUpload[${nUpload}]`) //3 次拒絕 + 1 次接受, 沒有多餘的重複觸發
         assert.strict.deepEqual(maxInFlight, 1, `maxInFlight[${maxInFlight}]`) //同時在途恆為 1
-        assert.strict.deepEqual(ms < 30000, true, `ms[${ms}]`)
+        assert.strict.deepEqual(ms < 150000, true, `ms[${ms}]`) //僅防懸置; 整機滿載時實測逾 40 秒
     })
 
 })

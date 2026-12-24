@@ -29,7 +29,7 @@ let { ulctrModes } = axes
  * 無接聽者之夾具伺服器刻意註冊 execute 與 download、唯獨不註冊 upload: 使「閘門查錯事件名」不靠訊息字串亦會被抓到(第十二輪 A 卷 ③-6)
  */
 describe('api-uploadNoListener', function() {
-    this.timeout(60000)
+    this.timeout(170000)
 
     let portA = portOf('api-uploadNoListener') //無 upload 接聽者
     let portB = portOf('api-uploadNoListener', 1) //有 upload 接聽者(各對照組), 案例內視需要移除再還原
@@ -119,8 +119,8 @@ describe('api-uploadNoListener', function() {
         return await parse(r)
     }
 
-    //waitFile, 等檔案出現(合併於脫勾後以 worker 進行)
-    let waitFile = async(fp, limit = 20000) => {
+    //waitFile, 等檔案出現(合併於脫勾後以 worker 進行); 上限僅防懸置, 整機滿載時實測逾 20 秒
+    let waitFile = async(fp, limit = 60000) => {
         let t0 = Date.now()
         while (Date.now() - t0 < limit) {
             if (fs.existsSync(fp)) {
