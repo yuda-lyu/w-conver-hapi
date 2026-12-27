@@ -11,13 +11,14 @@ import getDiag from 'wsemi/src/getDiag.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import isobj from 'wsemi/src/isobj.mjs'
 import haskey from 'wsemi/src/haskey.mjs'
-import fsIsFile from 'wsemi/src/fsIsFile.mjs'
+import fsGetEntryKind from 'wsemi/src/fsGetEntryKind.mjs'
+import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import fsDeleteFileSafe from 'wsemi/src/fsDeleteFileSafe.mjs'
 import fsRenameFileSafe from 'wsemi/src/fsRenameFileSafe.mjs'
-import fsGetFileXxHash from 'wsemi/src/fsGetFileXxHash.mjs'
 import u8arr2obj from 'wsemi/src/u8arr2obj.mjs'
 import isSafeId from './isSafeId.mjs'
 import retryOnBusy from './retryOnBusy.mjs'
+import hashFile from './hashFile.mjs'
 import encodeStrict from './encodeStrict.mjs'
 // import mergeSlices from './mergeSlices.mjs'
 import mergeSlices from './mergeSlices.wk.umd.js'
@@ -27,19 +28,23 @@ import mergeSlices from './mergeSlices.wk.umd.js'
 //  磁碟(pathUploadTemp 下, 皆以 fileHash 為名):
 //    fp  合併檔(正式名), 只由「暫存名合併 → 雜湊相符 → rename」產生
 //    fpm <fileHash>.merging  合併進行中之暫存檔, 由 worker 寫入; 行程中止時只會留下此檔, 不會留下可被誤認之殘檔
-//    fpd <fileHash>.done  合併完成, 內容為空; 只於核對雜湊相符後寫入
+//    fpd <fileHash>.done  合併完成, 內容為空; 只於核對雜湊相符後寫入(核對之後曾等待者, 寫入前重新核對), 合併後寫不進去者由其後之驗證補寫
 //    fpe <fileHash>.error 合併失敗, 內容為原因
 //    fpr <fileHash>.q<隊列>.ro  本隊列已消費(應用端 upload 事件已成功處理)之結果, 內容為 obj2u8arr({ ro })
 //  記憶體: merging(合併或驗證進行中之 fp), consuming(消費進行中之隊列結果檔路徑 fpr → promise); 行程重啟即清空, 磁碟狀態不受影響
-//  不變式: **fpd 存在 ⇒ fp 之雜湊 = fileHash**; fpd 之寫入者只有「合併後核對相符」與 verifyMerged 兩處, 且新一代合併開始前必先刪除舊 fpd
+//  不變式: **fpd 存在 ⇒ fp 之雜湊 = fileHash**; fpd 之寫入者只有「合併後核對相符」與 verifyAndMark 兩處, 且新一代合併開始前必先刪除舊 fpd
 //  qGet 依下列順序判定, 每一狀態皆有終結或進行中之明確回答, 不存在「永遠 merging」:
 //    S3 fpr 在                 → success(儲存之結果), 不再呼叫應用端: 回應遺失後重送、逾時重送、遲到重送皆得與首次相同之結果(冪等)
 //    S1 merging 有 fp          → merging(進行中)
 //    S5 fpe 在                 → error 'merge slices failed'(終結; 補傳後 push 會清 fpe 重新合併)
-//    S7/S6 fp 在、fpd 不在     → 以 fileHash(即整檔 xxhash)驗證 fp: 一致(rename 後寫 fpd 前中止)→ 補寫 fpd 轉 S2; 不一致(非本套件所產, 如應用端改動)→ 寫 fpe 轉 S5
+//    S7/S6 fp 在、fpd 不在     → 以 fileHash(即整檔 xxhash)驗證 fp: 一致(rename 後寫 fpd 前中止, 或當時寫不進 fpd)→ 補寫 fpd 轉 S2; 不一致(非本套件所產, 如應用端改動)→ 寫 fpe 轉 S5; 驗證期間 fp 被移走 → 轉 S0
 //    S2 fp 在、fpd 在          → 消費: 呼叫應用端(同一 queueId 之併發查詢共用同一次呼叫), 成功即寫 fpr 並回 success; 應用端拒絕原樣向外拋且不寫 fpr(依重試原則由前端重送再呼叫)
 //    S4 fp 不在、fpd 在        → error 'merged file already consumed'(終結; 合併檔已被其他隊列消費後由應用端移走, 本隊列無儲存結果, 前端須重新上傳)
 //    S0 皆不在                 → error 'no merge task'(終結; 從未 push, 或產物已被清除)
+//  「在」與「不在」只由確實取得之狀態判定(帳本 R39): 任一檔之狀態、或 fpr 與驗證中之 fp 之內容讀不到(權限、占用、開檔數過多)者以例外拋出而不落入任何一態, 磁碟與記憶體皆不動,
+//    前端依其重試原則重送, 恢復可讀後即得正確之態; 當成不在者, 已消費之隊列會再呼叫應用端一次, 完整之合併檔會被判為終結或被重新合併
+//    例外為合併完成後改名與核對途中之讀不到: 切片已於合併時逐片刪除, 前端重送查詢亦無從續作, 故於合併內重試(retryOnBusy), 用盡者寫 fpe 轉 S5
+//    改名後之 fpd 寫不進去者同樣於合併內重試, 惟用盡者不寫 fpe: 合併檔已完整就位, 留待 S7/S6 之驗證補寫 fpd; 每次重試之前重新核對 fp, 等待期間被改動而不符者寫 fpe 轉 S5, 被移走者轉 S0
 //  fpd 與 fpr 為狀態載體, qGet 不刪除; 新一代合併由 qPush 先刪舊 fpd 再開始, fpr 保留供舊隊列之遲到重送
 //  另一入口 check-total-hash(整檔已存在之去重路徑)每次 upload 皆呼叫應用端, 為刻意設計, 不在本佇列狀態內
 
@@ -76,9 +81,23 @@ let getPaths = (fileHash, pathUploadTemp, seg = '') => {
     return r
 }
 
-//deleteFile, renameFile, 本檔刪除與改名之唯一出口: 單次操作為 wsemi 之 Safe 系, 遇占用(防毒、索引)之等待與重試由 retryOnBusy 以計時器進行
+//hasFile, 狀態檔與合併檔之有無之唯一判定(帳本 R39): 一般檔案為 true, 不存在與其他種類(資料夾、連結等)為 false; 讀不到者拋出固定訊息(不含路徑), 系統錯誤碼於 err.code
+//why 不用 wsemi 之 fsIsFile: 其對讀不到者亦回 false, 與不存在無從分辨
+//why ENAMETOOLONG 為不存在: 檔名過長者不可能存在, 重送亦永遠不會改變(queueId 由請求端給, 各段皆合於 isSafeId 者組成之結果檔名仍可逾檔案系統之單一檔名上限), 須得終結之回答而非可重送之失敗
+let msgUnreadable = 'can not read the state of the upload files'
+let hasFile = (fp) => {
+    let r = fsGetEntryKind(fp)
+    if (get(r, 'error.code') === 'ENAMETOOLONG') {
+        return false
+    }
+    return chkFsResult(r, msgUnreadable) === 'file'
+}
+
+//deleteFile, renameFile, 本檔刪除與改名之唯一出口: 單次操作為 wsemi 之 Safe 系, 遇占用(防毒、索引)或開檔數過多之等待與重試由 retryOnBusy 以計時器進行
 //why retries 為 0: Safe 系內建之重試以同步阻塞等待, 本檔於伺服器主執行緒執行, 預設 3 次重試實測阻塞約 325ms、1 次約 63ms(兩個狀態檔皆占用即逾 100ms), 期間全部請求停擺
 //why 須檢查回傳值: Safe 系以回傳 { error } 表達失敗而不拋, 丟棄即不知道沒做成(第十輪 A17); 轉為拋錯使占用類碼可供判定重試, 其餘失敗(如目標為資料夾)立即交出
+//why 改名須於每次嘗試前先以 hasFile 取原檔之狀態: fsRenameFileSafe 對原檔讀不到者(wsemi 1.9.127 以前)回「不是既有檔案」之字串而沒有 code, 即不重試而直接放棄 ——
+//  此時切片已於合併時刪除, 放棄即整檔須重傳(帳本 R39); 讀不到者於此帶 code 拋出, 由 retryOnBusy 重試
 let mustOk = (r) => {
     if (haskey(r, 'error')) {
         throw r.error
@@ -88,54 +107,76 @@ let deleteFile = (fp) => {
     return retryOnBusy(() => mustOk(fsDeleteFileSafe(fp, { retries: 0 })))
 }
 let renameFile = (fpOld, fpNew) => {
-    return retryOnBusy(() => mustOk(fsRenameFileSafe(fpOld, fpNew, { overwrite: true, retries: 0 })))
+    return retryOnBusy(() => {
+        hasFile(fpOld)
+        mustOk(fsRenameFileSafe(fpOld, fpNew, { overwrite: true, retries: 0 }))
+    })
 }
 
 //removeStateFile, 刪除狀態標記檔: 此處之刪除是不變式之一環(新一代合併開始前舊 .done 須失效), 刪不掉者不得合併, 以例外交由呼叫端
+//  失敗時該檔之狀態仍讀不到者, 原因為讀不到而非刪不掉: 由 hasFile 拋出固定訊息; 其餘為刪不掉, 訊息附路徑與原因; 兩者皆帶系統錯誤碼
 let removeStateFile = async(fp) => {
     try {
         await deleteFile(fp)
     }
     catch (err) {
-        throw new Error(`can not remove ${fp}: ${getErrorMessage(err)}`)
+        hasFile(fp)
+        chkFsResult({ error: err }, `can not remove ${fp}: ${getErrorMessage(err)}`)
     }
 }
 
-//verifyMerged, fp 在時之驗證: fileHash 即整檔 xxhash; 回 done(一致, 補寫 fpd)/ mismatch(不一致, 寫 fpe)/ error(驗證本身出錯)
-//期間標記 merging 使併發查詢回 merging、併發 push 為 no-op; 驗證本身出錯(暫時性 fs 錯誤)不寫 fpe:
-//  經 qPush 者以例外交由前端重送 push; 經 qGet 者回 error 使該次 upload() 終止, 使用者重呼 upload() 時經 push 重新驗證
-let verifyMerged = async(fileHash, ps, dg) => {
-    merging.add(ps.fp)
+//verifyAndMark, 核對 fp 並於相符時隨即寫 fpd: fileHash 即整檔 xxhash; 回 done(一致, 已寫 fpd)/ mismatch(不一致)/ gone(核對期間 fp 被移走), 後二者不寫任何檔
+//why 核對與寫入合為一步: 兩者之間若有等待, 期間 fp 被他方改動者即以 fpd 證明錯的內容(帳本 R18); 故遇占用而重試時, 須以本函數整個重做
+//核對本身出錯(fp 讀不到, 或 fpd 寫不進去)不是上列任一結果, 以例外交出: 讀不到者為 hasFile 之同一固定訊息, 寫不進去者訊息附路徑與原因; 兩者皆帶系統錯誤碼
+let verifyAndMark = async(fileHash, ps) => {
+    let h = null //null 為尚未算得, 供 catch 分辨失敗於讀取合併檔或寫入 .done
     try {
-        let h = await fsGetFileXxHash(ps.fp)
+        h = await hashFile(ps.fp)
         if (h === fileHash) {
             fs.writeFileSync(ps.fpd, '', 'utf8')
             return { state: 'done' }
         }
-        let msg = `merged file[${ps.fp}] is incomplete: hash[${h}] != fileHash[${fileHash}], merge was interrupted`
-        try {
-            fs.writeFileSync(ps.fpe, msg, 'utf8')
-        }
-        catch (e) {
-            dg('can not write .error file', dg.brief(e), () => ({ path: ps.fpe, err: e })) //路徑為伺服器路徑, 不入預設輸出
-        }
-        return { state: 'mismatch', reason: msg }
+        return { state: 'mismatch', reason: `merged file[${ps.fp}] is incomplete: hash[${h}] != fileHash[${fileHash}], merge was interrupted` }
     }
     catch (err) {
-        return { state: 'error', reason: `verify merged file[${ps.fp}] error: ${getErrorMessage(err)}` }
+        if (h === null && !hasFile(ps.fp)) {
+            return { state: 'gone' }
+        }
+        chkFsResult({ error: err }, h === null ? msgUnreadable : `verify merged file[${ps.fp}] error: ${getErrorMessage(err)}`)
+    }
+}
+
+//verifyMerged, fp 在時之驗證: 回 verifyAndMark 之結果, 不一致者另寫 fpe
+//期間標記 merging 使併發查詢回 merging、併發 push 為 no-op
+//驗證本身出錯者不寫 fpe, 以例外交由前端重送 push 或查詢, 重送時重新驗證(帳本 R39)
+let verifyMerged = async(fileHash, ps, dg) => {
+    merging.add(ps.fp)
+    try {
+        let vr = await verifyAndMark(fileHash, ps)
+        if (vr.state === 'mismatch') {
+            try {
+                fs.writeFileSync(ps.fpe, vr.reason, 'utf8')
+            }
+            catch (e) {
+                dg('can not write .error file', dg.brief(e), () => ({ path: ps.fpe, err: e })) //路徑為伺服器路徑, 不入預設輸出
+            }
+        }
+        return vr
     }
     finally {
         merging.delete(ps.fp)
     }
 }
 
-//readStored, 讀取本隊列儲存之結果; 讀取或解析失敗視為未儲存並記錄, 交由後續狀態判定(落到 S2 重新消費)
+//readStored, 讀取本隊列儲存之結果; 檔案已不在(判定有無之後被他方刪除)或內容毀損者視為未儲存並記錄, 交由後續狀態判定(落到 S2 重新消費)
+//  讀不到(占用、權限等)者不得視為未儲存: 應用端已處理過, 再消費即重複呼叫; 以 hasFile 之同一訊息拋出, 由前端重送(帳本 R39)
 //why(須用嚴格模式且要求自有 ro 鍵): 寬鬆之 u8arr2obj 對壞封包回 {} 而不報錯, 再經 get(o,'ro',null) 就成了「一個值為 null 的成功結果」——
 //實測(第五輪複審)隨機壞包、缺 ro 鍵之封包、二進位區截尾三種情形, 皆回 state success 且 msg 為 null 或截短之值, 應用端 upload 呼叫數為 0,
 //亦即壞掉的 .ro 不但被當成成功, 還「擋住」了本可正常進行的重新消費, 使應用端永遠拿不到真結果
 let readStored = (ps, funLog) => {
+    let u8a = null //null 為尚未讀得, 供 catch 分辨失敗於讀取或解析
     try {
-        let u8a = new Uint8Array(fs.readFileSync(ps.fpr))
+        u8a = new Uint8Array(fs.readFileSync(ps.fpr))
 
         //check, 嚴格模式取狀態: 封包損毀者視為未儲存
         let rd = u8arr2obj(u8a, { returnWithStateAndMsg: true })
@@ -154,6 +195,9 @@ let readStored = (ps, funLog) => {
         return { ok: true, ro: o.ro }
     }
     catch (err) {
+        if (u8a === null && get(err, 'code') !== 'ENOENT') {
+            chkFsResult({ error: err }, msgUnreadable)
+        }
         funLog(`can not read stored result ${ps.fpr}: ${getErrorMessage(err)}`)
         return { ok: false }
     }
@@ -227,22 +271,21 @@ let qPush = async(fileHash, chunkTotal, pathUploadTemp, opt = {}) => {
         return id
     }
 
-    //bErr, bfp
-    let bErr = fsIsFile(ps.fpe)
-    let bfp = fsIsFile(ps.fp)
+    //bErr, bfp, 讀不到者於此拋出(先於驗證、刪除 .done 與 .error、登記 merging 與啟動合併), 由前端重送 push
+    //.done 之有無於 push 不影響流程, 仍須於此取其狀態: 其後才於刪除時發現讀不到者, 驗證已改寫狀態檔
+    let bErr = hasFile(ps.fpe)
+    let bfp = hasFile(ps.fp)
+    hasFile(ps.fpd)
 
     //check, 合併檔在(不論 .done 在否)且無失敗態: 先驗證, 相符即完成而不再啟動
     //  .done 不在(S7): 完整者補 .done(切片已被前次合併刪除, 重新合併必因缺片失敗, 反使完整檔被誤報失敗而整檔重傳)
     //  .done 在: 驗證亦不可省 —— client 於 check-total-hash 已確認「整檔與 fileHash 不符」才會走到 push, 此時合併檔與 .done 並存,
     //    即代表 .done 所證明者已非現在之合併檔; 原本於此直接 no-op, 遂**此後每次上傳皆交出同一個錯檔**(第十輪 D1、A15)
-    //  驗證不符者已寫 .error, 續走下方重新合併; 驗證本身出錯者不可貿然重新合併(切片可能已不在), 以例外交由前端重送 push
+    //  驗證不符(已寫 .error)與合併檔已被移走者, 續走下方重新合併; 驗證本身出錯者不可貿然重新合併(切片可能已不在), 由 verifyMerged 拋出交前端重送 push
     if (!bErr && bfp) {
         let vr = await verifyMerged(fileHash, ps, dg)
         if (vr.state === 'done') {
             return id
-        }
-        if (vr.state === 'error') {
-            throw new Error(vr.reason)
         }
     }
 
@@ -265,6 +308,9 @@ let qPush = async(fileHash, chunkTotal, pathUploadTemp, opt = {}) => {
     //setTimeout, 脫勾觸發
     //合併至暫存名並於 worker 內算雜湊; 相符才 rename 為正式名並寫 .done, 不符則刪暫存並寫 .error
     //why 暫存名: 使「正式名之合併檔存在 ⇒ 為某次已核對之完整合併」—— 行程於合併途中中止時只留下暫存檔
+    //why .done 寫不進去不寫 .error: 其時合併檔已核對並就位, 寫 .error 即把完整之檔宣稱為失敗而使整次上傳終結(原行為);
+    //  重試用盡者只記診斷, 其後之查詢或 push 由 verifyMerged 補寫, 仍寫不進去者亦不終結(帳本 R39)
+    //why 重試者重新核對: 重試之等待合計約 3 秒, 期間合併檔可能被他方改動, 逕行補寫即以 .done 證明錯的內容而交給應用端(帳本 R18); 首次於改名成功後立即寫入, 不重算 —— 改名自身遇占用而等待之期間 .merging 被改動者因此不察覺
     //why 核對: 同一個「此檔即 fileHash」之宣稱, 去重路徑(checkTotalHash)與 verifyMerged 皆核對, 唯獨一般合併原本不核對 ——
     //  用戶端送錯內容(ArrayBuffer 只送出 1 byte)、他請求以寫入模式重開切片而截斷, 皆以 success 交出錯檔(實測第十輪 D2、表三 i)
     setTimeout(() => {
@@ -275,7 +321,16 @@ let qPush = async(fileHash, chunkTotal, pathUploadTemp, opt = {}) => {
                     throw new Error(`merged file hash[${h}] != fileHash[${fileHash}]`)
                 }
                 await renameFile(ps.fpm, ps.fp) //等待占用解除期間 merging 仍登記, 查詢回 merging; 改名成功後才寫 .done
-                fs.writeFileSync(ps.fpd, '', 'utf8')
+                let vr = null
+                try {
+                    vr = await retryOnBusy((n) => (n === 1 ? fs.writeFileSync(ps.fpd, '', 'utf8') : verifyAndMark(fileHash, ps))) //等待期間同上
+                }
+                catch (e) { //合併已完成, 不得落入下方之合併失敗
+                    dg('can not write .done file', dg.brief(e), () => ({ path: ps.fpd, err: e }))
+                }
+                if (get(vr, 'state') === 'mismatch') { //合併檔已非所核對之內容, 同合併失敗
+                    throw new Error(vr.reason)
+                }
             })
             .catch(async(err) => {
                 dg('merge slices error', dg.brief(err), () => err) //原樣傾印 err 含伺服器路徑與底層訊息, 改為預設只輸出類別與代碼; 失敗原因另落地為 .error 並於 merge-slices-get 以 error 事件通知應用端
@@ -305,7 +360,7 @@ let qPush = async(fileHash, chunkTotal, pathUploadTemp, opt = {}) => {
     return id
 }
 
-//qGet, 依檔頭狀態表判定; opt.funConsume為(fp)=>Promise<ro>, 由伺服器提供以呼叫應用端upload事件, 其拒絕原樣向外拋; opt.funLog為記錄函數(儲存/讀取結果失敗等非致命事件); opt.diag 為診斷輸出出口(見 diagDefault)
+//qGet, 依檔頭狀態表判定, 各檔之有無只在走到該檔時才取, 讀不到者以例外拋出; opt.funConsume為(fp)=>Promise<ro>, 由伺服器提供以呼叫應用端upload事件, 其拒絕原樣向外拋; opt.funLog為記錄函數(儲存/讀取結果失敗等非致命事件); opt.diag 為診斷輸出出口(見 diagDefault)
 let qGet = async(id, pathUploadTemp, opt = {}) => {
 
     //dg
@@ -343,7 +398,7 @@ let qGet = async(id, pathUploadTemp, opt = {}) => {
     let ps = getPaths(fileHash, pathUploadTemp, `${seg0}${seg1}`)
 
     //S3, 本隊列已消費: 直接回儲存之結果, 不再呼叫應用端(冪等); 優先於其他一切狀態(同fileHash之後續合併失敗或進行中皆不影響本隊列已完成之事實)
-    if (fsIsFile(ps.fpr)) {
+    if (hasFile(ps.fpr)) {
         let rs = readStored(ps, funLog)
         if (rs.ok) {
             return {
@@ -365,7 +420,7 @@ let qGet = async(id, pathUploadTemp, opt = {}) => {
     }
 
     //S5, 合併失敗態, 先於成功態判定: 有失敗態即回error並附原因, 讓前端能終止輪詢
-    if (fsIsFile(ps.fpe)) {
+    if (hasFile(ps.fpe)) {
         let msg = ''
         try {
             msg = fs.readFileSync(ps.fpe, 'utf8')
@@ -380,13 +435,13 @@ let qGet = async(id, pathUploadTemp, opt = {}) => {
     }
 
     //bfp, bfpd
-    let bfp = fsIsFile(ps.fp)
-    let bfpd = fsIsFile(ps.fpd)
+    let bfp = hasFile(ps.fp)
+    let bfpd = hasFile(ps.fpd)
 
-    //S7/S6, 合併檔在而.done不在(非合併中): 驗證, 一致補.done轉S2, 不一致寫.error轉S5(終結, 不得永遠merging)
+    //S7/S6, 合併檔在而.done不在(非合併中): 驗證, 一致補.done轉S2, 不一致寫.error轉S5(終結, 不得永遠merging), 合併檔已被移走轉S0; 驗證本身出錯者由 verifyMerged 拋出, 不終結
     if (bfp && !bfpd) {
         let vr = await verifyMerged(fileHash, ps, dg)
-        if (vr.state !== 'done') {
+        if (vr.state === 'mismatch') {
             return {
                 state: 'error',
                 msg: 'merge slices failed',
@@ -394,7 +449,8 @@ let qGet = async(id, pathUploadTemp, opt = {}) => {
                 path: ps.fp,
             }
         }
-        bfpd = true
+        bfp = vr.state === 'done'
+        bfpd = bfp
     }
 
     //S2, 已合併未被本隊列消費: 消費
@@ -438,6 +494,7 @@ let qGet = async(id, pathUploadTemp, opt = {}) => {
 //  push(fileHash, chunkTotal, pathUploadTemp, opt)  受理一次合併: 回傳 queueId; 合併於脫勾後進行, 本函數不等它完成; opt.diag 為診斷輸出出口(見 diagDefault)
 //  get(id, pathUploadTemp, opt)                查詢該 queueId 之狀態並於就緒時消費: 回 { state, msg, path },
 //                                              state 為 success / merging / error, 判定順序見本檔開頭之狀態表
+//  兩者於狀態或合併檔讀不到時皆以固定訊息(不含路徑, 系統錯誤碼於 code)之 Error 拒絕, 狀態檔刪不掉或寫不進去者另以附路徑之訊息拒絕; get 另以應用端之拒絕值原樣拒絕, 呼叫端須自行分辨兩者
 //內部之 merging / consuming 兩個記憶體集合與各 fp* 路徑不匯出: 它們是狀態機之實作細節, 對外只有「推一件事」與「問它好了沒」兩個動作(帳本 R23)
 let r = {
     push: qPush,

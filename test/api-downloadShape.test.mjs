@@ -1,5 +1,6 @@
 import assert from 'assert'
 import fs from 'fs'
+import http from 'http'
 import path from 'path'
 import stream from 'stream'
 import w from 'wsemi'
@@ -10,7 +11,7 @@ import wPorts from './tools/ports.mjs'
 
 let { portOf } = wPorts
 
-let { downloadRouteKeysByBody, downloadErrorStatus, fetchDownload } = axes
+let { downloadRoutes, downloadRouteKeysByBody, downloadErrorStatus, fetchDownload } = axes
 
 
 /**
@@ -35,6 +36,9 @@ describe('api-downloadShape', function() {
     let sizeSrc = fs.statSync(fpSrc).size
     let wsv = null
 
+    //up, 上游伺服器: 應用端直接交出其 HTTP 回應(自帶 statusCode 與 headers)
+    let up = null
+
     //errs, 伺服器 error 事件
     let errs = []
 
@@ -45,6 +49,12 @@ describe('api-downloadShape', function() {
     let flags = {}
 
     before(async function() {
+
+        up = http.createServer((req, res) => {
+            res.writeHead(206, { 'Content-Length': 5, 'ETag': '"up"', 'Set-Cookie': 'sid=1', 'X-Up': 'yes', 'Last-Modified': 'Fri, 25 Dec 2026 00:00:00 GMT' })
+            res.end('hello')
+        })
+        await new Promise((resolve) => up.listen(0, '127.0.0.1', resolve))
 
         wsv = new WConverhpServer({
             port,
@@ -65,6 +75,9 @@ describe('api-downloadShape', function() {
             }
             if (id === 'ok') {
                 pm.resolve({ ...base, streamRead: rs() })
+            }
+            else if (id === 'upstream') {
+                http.get(`http://127.0.0.1:${up.address().port}/`, (res) => pm.resolve({ ...base, streamRead: res, fileSize: 5 })).on('error', pm.reject)
             }
             else if (id === 'no-stream') {
                 pm.resolve({ ...base })
@@ -153,6 +166,7 @@ describe('api-downloadShape', function() {
 
     after(function() {
         wsv.stop()
+        up.close()
         for (let fd of [fdDownload, pathUploadTemp]) {
             try {
                 fs.rmSync(fd, { recursive: true, force: true })
@@ -299,6 +313,23 @@ describe('api-downloadShape', function() {
             await w.delay(100)
             assert.strict.deepEqual(errs, [])
         }
+    })
+
+    it('來源為 HTTP 回應者: HEAD 與 GET 之狀態碼與標頭相同, 只含路由所給者, 不併入來源自帶之狀態碼與標頭', async function() {
+        this.timeout(20000)
+
+        //與來源無關者不比: date; 連線類標頭(請求端對HEAD即關閉連線); accept-ranges(hapi只於GET給)
+        let skips = ['date', 'connection', 'keep-alive', 'accept-ranges']
+        let rs = []
+        for (let method of ['GET', 'HEAD']) {
+            let { url, init } = downloadRoutes.dwgf.requestOf(port, 'upstream')
+            let r = await fetch(url, { ...init, method })
+            await r.arrayBuffer()
+            rs.push({ status: r.status, hs: Object.fromEntries([...r.headers].filter(([k]) => !skips.includes(k))) })
+        }
+        assert.strict.deepEqual(rs[1], rs[0])
+        assert.strict.deepEqual([rs[0].status, rs[0].hs['content-length']], [200, '5'])
+        assert.strict.deepEqual(['etag', 'set-cookie', 'x-up', 'last-modified'].filter((k) => k in rs[0].hs), [])
     })
 
     it('nodejs client 對形狀錯誤須即時以該錯誤 reject, 而非等到閒置逾時', async function() {

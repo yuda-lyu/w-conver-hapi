@@ -1,5 +1,8 @@
 import assert from 'assert'
+import { fork } from 'child_process'
 import fs from 'fs'
+import path from 'path'
+import { fileURLToPath } from 'url'
 import Hapi from '@hapi/hapi'
 import w from 'wsemi'
 import u8arr2obj from 'wsemi/src/u8arr2obj.mjs'
@@ -22,6 +25,7 @@ let { usable, unusable, counted } = funShapes
  * 站點(本套件原以 wsemi 之 isfun 判定使用端之值者):
  *   S1 前端 getToken      —— 可用者以其回傳值為 token; 其餘取預設(Authorization 與未給 getToken 時相同), 且不呼叫之
  *   S2 前端 cbProgress    —— 可用者收到進度; 其餘視為未給, 照常成功、0 則事件、不呼叫之
+ *      其拋錯與所回傳之 Promise(含 thenable)遭拒絕者只報首次一則 error 事件, 不等候、不影響結果(帳本 R13)
  *   S3 伺服端 verifyConn  —— 可用者其回傳 true 即放行; 其餘依「有給但無效」拒絕全部 API + 一則建構期事件(帳本 R26), 不呼叫之
  *   S4 伺服端 destroyStreamRead(下載串流之清理) —— 只對「pipe 確定可呼叫」且 destroy 為可讀之函數者呼叫; destroy 只讀一次, 呼叫判定過之值
  *      (pipe 之辨識由 hasPipe 以 typeof 判定: async generator 之 pipe 亦屬可呼叫, 走串流之不支援分支; 帳本 R32 A5)
@@ -155,6 +159,93 @@ describe('api-callbackOptions', function() {
             }
 
         }
+
+    })
+
+    //以子行程呼叫(見 tools/progressClient.mjs): 未處理之拒絕會使行程結束, 須於獨立之行程驗其仍在執行
+    describe('S2 前端 cbProgress 之拋錯與回傳值', function() {
+        let cl = null
+        let results = { execute: { ok: 1 }, upload: { up: 1 }, download: 'hello' }
+
+        let start = async() => {
+            let fp = path.join(path.dirname(fileURLToPath(import.meta.url)), 'tools', 'progressClient.mjs')
+            let cp = fork(fp, [], { env: { ...process.env, W_URL: url, W_FD: `${fd}/dlc` }, execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], serialization: 'advanced', windowsHide: true })
+            let s = { alive: true }
+            s.closed = new Promise((resolve) => cp.once('close', (code) => {
+                s.alive = false
+                resolve(code)
+            }))
+            s.ask = (m) => new Promise((resolve, reject) => {
+                cp.once('message', resolve)
+                s.closed.then((code) => reject(new Error(`子行程已結束, 離開碼[${code}]`)))
+                if (m) {
+                    cp.send(m, () => {})
+                }
+            })
+            s.stop = async() => {
+                cp.kill()
+                await s.closed
+            }
+            cl = s
+            assert.strict.deepEqual(await s.ask(), { ready: true })
+        }
+
+        beforeEach(async function() {
+            if (cl === null || !cl.alive) {
+                await start()
+            }
+        })
+
+        after(async function() {
+            if (cl !== null) {
+                await cl.stop()
+            }
+        })
+
+        //check, 呼叫之結果與 error 事件; 各案至少呼叫兩次 cbProgress(否則「只報首次」無從驗起); 其後之呼叫照常(行程未結束)
+        let check = async(method, kind, evs) => {
+            let r = await cl.ask({ kind, method })
+            assert.strict.deepEqual({ r: r.r, evs: r.evs }, { r: results[method], evs })
+            assert.ok(r.n >= 2, `cbProgress 只被呼叫 ${r.n} 次`)
+            assert.strict.deepEqual((await cl.ask({ kind: 'sync-ok', method: 'execute' })).r, results.execute)
+        }
+
+        //upload 每案須等合併之輪詢(約 2 秒), 三方法之進度又出自同一個擁有者, 故只取代表者
+        let pick = (method, kinds) => kinds.filter((kind) => method !== 'upload' || ['async-ok', 'never', 'sync-throw', 'async-reject', 'tag-reject', 'then-reject', 'throw-then-reject'].includes(kind))
+
+        for (let method of Object.keys(results)) {
+
+            for (let kind of pick(method, ['sync-ok', 'async-ok', 'async-slow', 'never', 'then-ok', 'then-value'])) {
+                it(`${method} / ${kind}: 照常成功, 0 則事件`, async function() {
+                    await check(method, kind, [])
+                })
+            }
+
+            for (let kind of pick(method, ['sync-throw', 'async-reject', 'async-later', 'tag-reject', 'subtag-reject', 'then-reject', 'then-throw', 'then-trap', 'throw-then-reject', 'reject-then-throw'])) {
+                it(`${method} / ${kind}: 照常成功, 只報首次一則事件`, async function() {
+                    await check(method, kind, ['cbProgress error: canary'])
+                })
+            }
+
+            for (let kind of ['abort-reject', 'reject-after-abort']) {
+                it(`${method} / ${kind}: 中止之後才拒絕者 0 則事件, 以 reason 拒絕`, async function() {
+                    let r = await cl.ask({ kind, method })
+                    assert.strict.deepEqual({ r: r.r, evs: r.evs }, { r: { err: 'stop' }, evs: [] })
+                    assert.strict.deepEqual((await cl.ask({ kind: 'sync-ok', method: 'execute' })).r, results.execute)
+                })
+            }
+
+        }
+
+        it('拒絕之值為 undefined 者亦只報一則', async function() {
+            let r = await cl.ask({ kind: 'reject-undefined', method: 'execute' })
+            assert.strict.deepEqual([r.r, r.evs.length, r.evs[0].startsWith('cbProgress error: ')], [results.execute, 1, true])
+        })
+
+        it('對照: 應用端自行產生而未交給本套件之拒絕, 其子行程不再回應', async function() {
+            await assert.rejects(cl.ask({ kind: 'own', method: 'execute' }))
+            assert.notEqual(await cl.closed, 0)
+        })
 
     })
 

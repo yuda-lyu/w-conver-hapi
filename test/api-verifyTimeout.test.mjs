@@ -1,5 +1,8 @@
 import assert from 'assert/strict'
 import fs from 'fs'
+import path from 'path'
+import { fork } from 'child_process'
+import { fileURLToPath } from 'url'
 import Hapi from '@hapi/hapi'
 import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import obj2u8arr from 'wsemi/src/obj2u8arr.mjs'
@@ -12,6 +15,7 @@ import WConverhpServer from '../src/WConverhpServer.mjs'
  *
  *   逾時視為不通過: permission denied + 恰一則 error 事件, 不觸發任何應用端事件; 其後才得到之結果不採用
  *   同步函數不受影響(執行中無法中斷); 於時限內落定者之結果與事件文字不變
+ *   回傳值不是布林者一律等候, 不看其型別標籤(Promise、其子類別、帶自訂標籤者與 thenable 皆同); 等得恰為 true 才放行; 回傳布林者不等候
  *
  * 修正前無時限: verifyConn 回永不落定之 Promise 時, 請求永久懸置且 0 則事件
  */
@@ -159,10 +163,124 @@ describe('api-verifyTimeout', function() {
         }
     })
 
-    it('Promise 以外之 thenable 照舊視為其他值而不通過, 0 則事件', async function() {
-        let st = await mk({ verifyConn: () => ({ then: (resolve) => resolve(true) }) })
-        assert.deepEqual(await st.send('/api/main'), deniedOf('/api/main'))
-        assert.deepEqual(st.evs, [])
+    //以子行程起伺服器(見 tools/verifyServer.mjs): 未處理之拒絕會使行程結束, 須於獨立之行程驗其仍在執行
+    describe('回傳值之各種形式', function() {
+        let ms = 200
+        let sv = null
+        let t = `timeout[${ms}ms]`
+
+        let start = async() => {
+            let fp = path.join(path.dirname(fileURLToPath(import.meta.url)), 'tools', 'verifyServer.mjs')
+            let cp = fork(fp, [], { env: { ...process.env, W_FD: fd, W_MS: String(ms) }, execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], serialization: 'advanced', windowsHide: true })
+            let s = { alive: true }
+            s.closed = new Promise((resolve) => cp.once('close', (code) => {
+                s.alive = false
+                resolve(code)
+            }))
+            s.ask = (m) => new Promise((resolve, reject) => {
+                cp.once('message', resolve)
+                s.closed.then((code) => reject(new Error(`子行程已結束, 離開碼[${code}]`)))
+                if (m) {
+                    cp.send(m, () => {})
+                }
+            })
+            s.stop = async() => {
+                cp.kill()
+                await s.closed
+            }
+            sv = s
+            assert.deepEqual(await s.ask(), { ready: true })
+        }
+
+        beforeEach(async function() {
+            if (sv === null || !sv.alive) {
+                await start()
+            }
+        })
+
+        after(async function() {
+            if (sv !== null) {
+                await sv.stop()
+            }
+        })
+
+        let ask = (kind, url = '/api/main') => {
+            let q = reqs[url]
+            return sv.ask({ kind, req: { method: q.method, url: `${url}${q.query || ''}`, headers: { authorization: 'Bearer t', ...q.headers }, payload: q.payload } })
+        }
+
+        //denied, 不通過者: 錯誤封包, 不觸發應用端; reason 為 null 者 0 則 error 事件, 其餘恰一則; 其後之請求照常(行程未結束)
+        let denied = async(kind, reason, url = '/api/main') => {
+            assert.deepEqual(await ask(kind, url), { ...deniedOf(url), evs: reason === null ? [] : [`verifyConn error for apiType[${reqs[url].apiType}]: ${reason}`], apps: [] })
+            assert.deepEqual((await ask('sync-true')).out.success.output, { ok: 1 })
+            assert.equal(sv.alive, true)
+        }
+
+        for (let kind of ['sync-true', 'native-true', 'tag-true', 'tag-later', 'sub-true', 'subtag-true', 'then-true', 'then-later']) {
+            it(`${kind}: 放行, 0 則事件`, async function() {
+                let r = await ask(kind)
+                assert.deepEqual([r.status, r.out.success && r.out.success.output, r.evs, r.apps], [200, { ok: 1 }, [], ['apiMain']])
+            })
+        }
+
+        for (let kind of ['tag-false', 'tag-one', 'sub-false', 'subtag-false', 'then-false', 'then-one', 'sync-false', 'sync-one', 'sync-string', 'sync-object', 'sync-undefined', 'sync-null', 'sync-function', 'sync-then-value']) {
+            it(`${kind}: 不通過, 0 則事件`, async function() {
+                await denied(kind, null)
+            })
+        }
+
+        for (let kind of ['native-reject', 'tag-reject', 'sub-reject', 'subtag-reject', 'then-reject', 'then-throw', 'then-trap']) {
+            it(`${kind}: 不通過, 恰一則事件, 其後之請求照常`, async function() {
+                await denied(kind, 'canary')
+            })
+        }
+
+        for (let kind of ['tag-never', 'then-never']) {
+            it(`${kind}: 逾時即不通過, 恰一則事件`, async function() {
+                await denied(kind, t)
+            })
+        }
+
+        it('revoked: 不通過, 恰一則事件, 其後之請求照常', async function() {
+            let r = await ask('revoked')
+            assert.deepEqual([r.out, r.evs.length, r.apps], [{ error: 'permission denied' }, 1, []])
+            assert.equal(r.evs[0].startsWith('verifyConn error for apiType[main]: '), true, r.evs[0])
+            assert.deepEqual((await ask('sync-true')).out.success.output, { ok: 1 })
+        })
+
+        for (let url of Object.keys(reqs)) {
+            it(`${url}: 帶自訂標籤者與 thenable 皆照其結果處置`, async function() {
+                for (let kind of ['tag-true', 'then-true']) {
+                    let r = await ask(kind, url)
+                    assert.deepEqual([r.status, r.out.error === 'permission denied', r.evs, r.apps.length], [200, false, [], 1], kind)
+                }
+                await denied('tag-reject', 'canary', url)
+                await denied('then-reject', 'canary', url)
+            })
+        }
+
+        it('對照: 應用端自行產生而未交給本套件之拒絕, 其子行程不再回應', async function() {
+            await assert.rejects(ask('own'))
+            assert.notEqual(await sv.closed, 0)
+        })
+    })
+
+    it('回傳布林者不等候: 不起時限之計時器; 其餘者皆起', async function() {
+        for (let [v, exp] of [[true, 0], [false, 0], [1, 1], [Promise.resolve(true), 1]]) {
+            let st = await mk({ checkTimeoutMs: 4321, verifyConn: () => v })
+            let n = 0
+            globalThis.setTimeout = (f, ms, ...a) => {
+                n += ms === 4321 ? 1 : 0
+                return setTimeoutOrig(f, ms, ...a)
+            }
+            try {
+                await st.send('/api/main')
+            }
+            finally {
+                globalThis.setTimeout = setTimeoutOrig
+            }
+            assert.equal(n, exp, String(v))
+        }
     })
 
     it('採用之時限: 給定值(含數字字串)照用, 未給或無效者為 10000', async function() {

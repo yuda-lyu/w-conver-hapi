@@ -196,10 +196,10 @@ describe('unit-toolgBuild', function() {
         assert.strict.deepEqual(lsSorted(fdBuild).filter((n) => !pre.root.includes(n) && n !== 'dist'), [])
     })
 
-    it('dist/w-converhp-server.umd.js: nodejs 解析, 依賴 path/fs/stream/http/@hapi/hapi/@hapi/inert/worker_threads 且匯出為函數', function() {
+    it('dist/w-converhp-server.umd.js: nodejs 解析, 依賴 path/fs/stream/events/http/@hapi/hapi/@hapi/inert/worker_threads 且匯出為函數', function() {
         //對應規格: 規則 4(選項寫於 gDistRollup: server 走 nodejs 解析、external 清單); 本檔 package.json main 指向此檔
         let fp = path.join(fdBuild, 'dist', 'w-converhp-server.umd.js')
-        assert.strict.deepEqual(hdrRequires(fp), ['path', 'fs', 'stream', 'http', '@hapi/hapi', '@hapi/inert', 'worker_threads'])
+        assert.strict.deepEqual(hdrRequires(fp), ['path', 'fs', 'stream', 'events', 'http', '@hapi/hapi', '@hapi/inert', 'worker_threads'])
         assert.strict.deepEqual(typeof requireFn(fp), 'function')
         //worker 產物已被併入(不以 require 外部引用 *.wk.umd.js)
         assert.strict.deepEqual(fs.readFileSync(fp, 'utf8').includes('.wk.umd'), false)

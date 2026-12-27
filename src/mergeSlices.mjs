@@ -1,7 +1,22 @@
 import path from 'path'
+import get from 'lodash-es/get.js'
+import isestr from 'wsemi/src/isestr.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
 import fsMergeFiles from 'wsemi/src/fsMergeFiles.mjs'
-import fsGetFileXxHash from 'wsemi/src/fsGetFileXxHash.mjs'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
+import hashFile from './hashFile.mjs'
+import retryOnBusy from './retryOnBusy.mjs'
+
+
+//toPlain, 拒絕原因為帶錯誤碼之 Error 者轉為一般物件 { message, code }, 其餘(沒有錯誤碼之 Error、字串)原樣
+//why: 拒絕原因以 postMessage 自 worker 交回主執行緒, Error 之 code 於其間遺失而一般物件者保留; 遺失即診斷 merge slices error 無從列出 errCode(帳本 R33)
+let toPlain = (err) => {
+    let code = get(err, 'code')
+    if (err instanceof Error && isestr(code)) {
+        return { message: getErrorMessage(err), code }
+    }
+    return err
+}
 
 
 //mergeSlices, 於 worker 內執行: 把切片依序合併至 fpOut(暫存名), 並回傳合併檔之雜湊
@@ -27,16 +42,23 @@ let mergeSlices = async (fileHash, chunkTotal, pathUploadTemp, fpOut) => {
     }
     // console.log('fpsIn', fpsIn)
 
-    //mergeSlices
-    let r = await fsMergeFiles(fpsIn, fpOut)
-    // console.log('r', r)
+    try {
 
-    //hash, 供 managerMergeSlices 核對後才決定是否證明為完成
-    let hash = await fsGetFileXxHash(fpOut)
+        //mergeSlices
+        let r = await fsMergeFiles(fpsIn, fpOut)
+        // console.log('r', r)
 
-    return {
-        ...r,
-        hash,
+        //hash, 供 managerMergeSlices 核對後才決定是否證明為完成
+        //why 須重試: 切片已於合併時逐片刪除, 此時失敗即整檔須重傳; 而剛寫完之大檔正是防毒與索引最易占用者(帳本 R37)
+        let hash = await retryOnBusy(() => hashFile(fpOut))
+
+        return {
+            ...r,
+            hash,
+        }
+    }
+    catch (err) {
+        return Promise.reject(toPlain(err))
     }
 }
 

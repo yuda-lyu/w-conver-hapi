@@ -467,7 +467,8 @@ function WConverhpClient(opt) {
             diag(label, safe, getDetail)
         }
 
-        //wrapProgress, 應用端 cbProgress 之出口(帳本 R9、R13 之單一擁有者): 未給或非可用之回呼者(帳本 R36)補預設、同步拋錯只報首次一則 error 而不影響本呼叫之結果、中止後不呼叫
+        //wrapProgress, 應用端 cbProgress 之出口(帳本 R9、R13 之單一擁有者): 未給或非可用之回呼者(帳本 R36)補預設、同步拋錯與所回傳之 Promise(含 thenable)遭拒絕者合計只報首次一則 error 而不影響本呼叫之結果、中止後不呼叫
+        //why 接住回傳值之拒絕: cbProgress 給非同步函數時回傳值原無人接手, 其拒絕即成未處理之拒絕(帳本 R13); 中止後才拒絕者由 ctx.emit 不發
         //why 只報首次: 進度回呼於單次請求內會觸發數十至數百次, 逐次通報會把 error 通道灌爆; 「本次之進度回呼壞了」為一個事實, 故一則
         //why 中止後不呼叫須在此守: axios 取消時會補送節流中之進度(helpers/throttle.js 之 flush), 傳輸層不保證取消後不再回呼
         ctx.wrapProgress = (cb) => {
@@ -475,18 +476,21 @@ function WConverhpClient(opt) {
                 cb = () => {}
             }
             let bErr = false
+            let report = (err) => {
+                if (!bErr) {
+                    bErr = true
+                    ctx.emit('error', `cbProgress error: ${getErrorMessage(err)}`)
+                }
+            }
             return (msg) => {
                 if (scope.isAborted()) {
                     return
                 }
                 try {
-                    cb(msg)
+                    Promise.resolve(cb(msg)).catch(report) //不等候; 不以型別標籤辨識回傳值(同伺服端之 callStreamRead), 非 Promise 之值即為已完成
                 }
                 catch (err) {
-                    if (!bErr) {
-                        bErr = true
-                        ctx.emit('error', `cbProgress error: ${getErrorMessage(err)}`)
-                    }
+                    report(err)
                 }
             }
         }
@@ -1409,7 +1413,7 @@ function WConverhpClient(opt) {
      * @instance
      * @param {String} func 輸入函數名稱字串
      * @param {*} input 輸入資料,須可序列化(不可含BigInt或循環參照)
-     * @param {Function} [cbProgress] 輸入進度回呼函數,傳入{prog,p,m},m為'upload'或'download'。同步拋錯只發一則error事件而不影響結果;中止後不再被呼叫。非函數、async generator函數與讀取即拋錯之值視為未給(不呼叫、不另發事件)
+     * @param {Function} [cbProgress] 輸入進度回呼函數,傳入{prog,p,m},m為'upload'或'download'。同步拋錯或回傳之Promise遭拒絕者只發首次一則error事件而不影響結果,不等候該Promise;中止後不再被呼叫。非函數、async generator函數與讀取即拋錯之值視為未給(不呼叫、不另發事件)
      * @param {Object} [opt={}] 輸入設定物件,預設{}
      * @param {AbortSignal} [opt.signal] 輸入中止訊號,中止即以signal.reason拒絕本次呼叫,其後不再重試、不再發error事件、不再呼叫getToken與cbProgress;以signal.aborted判別中止;伺服端已開始之處理照常完成,結果未知。有給而非AbortSignal者入口即拒絕並發一則error事件。詳見建構函數之@returns
      * @returns {Promise} 回傳Promise,resolve為伺服器函數之輸出,reject為錯誤訊息、伺服器之錯誤值或中止時之signal.reason
@@ -1500,7 +1504,7 @@ function WConverhpClient(opt) {
      * @instance
      * @param {String} filename 輸入檔名字串(伺服器端以filename原值與其淨化值filenameSafe交給應用端)
      * @param {Blob|File|ArrayBuffer|ArrayBufferView|String} input 輸入資料,ArrayBufferView以位元組計、字串以UTF-8位元組計,其餘以錯誤拒絕並發一則error事件;選檔後或上傳期間檔案被刪除、清空或改動而無法讀取者(雜湊計算失敗,或切片送出失敗而該片已讀不到)以訊息字串拒絕並發一則error事件、不重試;全部切片送完後檔案才被刪除者不影響結果
-     * @param {Function} [cbProgress] 輸入進度回呼函數,傳入{prog,p,m}。同步拋錯只發一則error事件而不影響上傳結果;中止後不再被呼叫。非函數、async generator函數與讀取即拋錯之值視為未給(不呼叫、不另發事件)
+     * @param {Function} [cbProgress] 輸入進度回呼函數,傳入{prog,p,m}。同步拋錯或回傳之Promise遭拒絕者只發首次一則error事件而不影響上傳結果,不等候該Promise;中止後不再被呼叫。非函數、async generator函數與讀取即拋錯之值視為未給(不呼叫、不另發事件)
      * @param {Object} [opt={}] 輸入設定物件,預設{}
      * @param {AbortSignal} [opt.signal] 輸入中止訊號,中止即以signal.reason拒絕本次上傳(含雜湊計算之等待、各切片、合併輪詢),其後不再重試、不再發error事件、不再呼叫getToken與cbProgress;伺服器已存之切片保留供續傳,已受理之合併照常完成,結果未知。可用AbortSignal.timeout(ms)為整個上傳(含依設計持續至應用端接受為止之合併輪詢)設上限。詳見建構函數之@returns
      * @returns {Promise} 回傳Promise,resolve為伺服器upload事件之結果,reject為錯誤訊息(檔案讀不到者為執行環境之讀取錯誤訊息)、伺服器之錯誤值或中止時之signal.reason
@@ -1638,7 +1642,7 @@ function WConverhpClient(opt) {
      * @memberof WConverhpClient
      * @instance
      * @param {*} fileId 輸入檔案識別值
-     * @param {Function} [cbProgress] 輸入進度回呼函數,傳入{prog,p,m};瀏覽器以下載管理器下載時不使用。中止後不再被呼叫。非函數、async generator函數與讀取即拋錯之值視為未給(不呼叫、不另發事件)
+     * @param {Function} [cbProgress] 輸入進度回呼函數,傳入{prog,p,m};瀏覽器以下載管理器下載時不使用。同步拋錯或回傳之Promise遭拒絕者只發首次一則error事件而不影響下載結果,不等候該Promise;中止後不再被呼叫。非函數、async generator函數與讀取即拋錯之值視為未給(不呼叫、不另發事件)
      * @param {Object} [opt={}] 輸入設定物件,預設{}
      * @param {String} [opt.fdDownload] 輸入nodejs下載之落地資料夾字串,nodejs必填,未給或無效(非字串、空字串、只含空白、含NUL字元)即入口拒絕並發一則error事件(不重試)。下載先寫入此資料夾內之暫存檔w-conver-hapi-<隨機識別>.tmp,收妥後才改名為正式檔名:已有同名檔者於失敗或中止時內容不變;同名檔正被他行程開著(Windows)時有限重試改名,仍不成即拒絕,不改寫該檔;同名之既有項目為資料夾或連結者拒絕
      * @param {Boolean} [opt.downloadByManager=true] 輸入瀏覽器是否交由瀏覽器之下載管理器下載布林值,預設true

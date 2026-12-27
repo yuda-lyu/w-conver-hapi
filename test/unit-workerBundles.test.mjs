@@ -17,12 +17,15 @@ import checkTotalHashBundle from '../src/checkTotalHash.wk.umd.js'
  * 改了 .mjs 而未跑 node toolg/gDistRollupWorkerFuncs.mjs 時「行為零變更、全部測試全綠、eslint 全過、git diff 看得到改動」——
  * 四項訊號皆顯示已修正, 實際執行的是舊碼。帳本 R14 自第九輪即記「機械化保護(待建)」。
  *
- * 兩層:
+ * 三層:
  *   一、字面值子集: .wk.umd.js 以 base64 內嵌 worker 原始碼(識別字已改名、註解已去除)而**字串內容保留**,
  *       故 .mjs 之樣板靜態段與單引號字串須全數出現於解碼內容內。便宜, 但**只抓得到新增或改動字面值者** ——
  *       第十輪兩份外部複審以同一演算法實測: 刪一個敘述、只改邏輯者皆抓不到(分辨力 2/8)。
  *   二、差分行為: 同一組 fixture 各以 .mjs 與 .wk.umd.js 執行(各自一個全新暫存夾), 比對回傳值(路徑正規化)與執行後之磁碟內容。
  *       刪敘述、改邏輯只要影響 fixture 之結果即紅。fixture 須涵蓋各 worker 之每一條回傳分支。
+ *       拒絕原因另比對錯誤碼: 產物經 postMessage 交回, Error 之 code 於其間遺失, 以一般物件交回者才保留。
+ *   三、重試之設定: 產物內嵌之可重試錯誤碼清單與等待序列須與 src/retryOnBusy.mjs 相同。
+ *       只改占用時之處置而未重建者, 前兩層皆綠(第一層只看 worker 之進入檔而不看其匯入者, 第二層之 fixture 沒有占用), 只有本層會紅。
  */
 
 let workers = ['checkTotalHash', 'checkSlicesHash', 'mergeSlices']
@@ -84,7 +87,7 @@ let runOn = async(fn, setup, call) => {
         ret = { ok: await call(fn, fd, ctx) }
     }
     catch (err) {
-        ret = { err: w.getErrorMessage(err).replace(/^Error: /, '') }
+        ret = { err: w.getErrorMessage(err).replace(/^Error: /, ''), code: String(err?.code) }
     }
     return { ret: normalize(ret, fd), files: snapshot(fd) }
 }
@@ -103,6 +106,11 @@ let fixtures = {
             fs.writeFileSync(path.join(fd, 'abc_0'), Buffer.alloc(10, 1))
             return {}
         }, (fn, fd) => fn('abc', 2, fd, path.join(fd, 'abc.merging'))],
+        ['合併目標為資料夾', async(fd) => {
+            fs.writeFileSync(path.join(fd, 'abc_0'), Buffer.alloc(10, 1))
+            fs.mkdirSync(path.join(fd, 'abc.merging'))
+            return {}
+        }, (fn, fd) => fn('abc', 1, fd, path.join(fd, 'abc.merging'))],
     ],
     checkSlicesHash: [
         ['一般: 相符、不符、重複、不存在、字串索引、非法索引', async(fd) => {
@@ -176,5 +184,28 @@ describe('unit-workerBundles', function() {
             assert.strict.deepEqual(diffs, [], `${n}: .mjs 與產物行為不同 —— 改了 .mjs 未跑 node toolg/gDistRollupWorkerFuncs.mjs:\n${diffs.join('\n')}`)
         })
     }
+
+    it('mergeSlices: 三、內嵌原始碼之可重試錯誤碼與等待序列須與 src/retryOnBusy.mjs 相同(產物未重建時為紅)', function() {
+        //匯入 retryOnBusy 之 worker 只有 mergeSlices; 其他 worker 改用時須一併納入本案
+        let users = workers.filter((n) => /^import retryOnBusy from /m.test(fs.readFileSync(`./src/${n}.mjs`, 'utf8')))
+        assert.strict.deepEqual(users, ['mergeSlices'])
+
+        //arraysOf, 取出全部只含字面值之陣列(引號統一為雙引號); 須整個陣列相同: wsemi 內嵌之錯誤碼清單亦含 ENFILE 等字樣, 只看字樣有無會把未重建者判為已重建
+        let arraysOf = (code) => {
+            let r = []
+            for (let m of code.matchAll(/\[[^[\]]{1,400}\]/g)) {
+                try {
+                    r.push(JSON.stringify(JSON.parse(m[0].replace(/['`]/g, '"'))))
+                }
+                catch (err) {} //非字面值陣列(索引存取、含變數者等)
+            }
+            return r
+        }
+        let src = stripComments(fs.readFileSync('./src/retryOnBusy.mjs', 'utf8'))
+        let wants = ['codesBusy', 'waits'].map((name) => arraysOf(src.slice(src.indexOf(`let ${name} = `))).at(0))
+        assert.strict.deepEqual(wants.map((v) => JSON.parse(v).length >= 5), [true, true], `src/retryOnBusy.mjs 取不到錯誤碼清單與等待序列, 本檢查失效: ${wants.join(' ')}`)
+        let gots = arraysOf(decodedOf(fs.readFileSync('./src/mergeSlices.wk.umd.js', 'utf8')))
+        assert.strict.deepEqual(wants.filter((v) => !gots.includes(v)), [], 'mergeSlices.wk.umd.js 未含現行之重試設定 —— 改了 src/retryOnBusy.mjs 或 src/mergeSlices.mjs 未跑 node toolg/gDistRollupWorkerFuncs.mjs')
+    })
 
 })

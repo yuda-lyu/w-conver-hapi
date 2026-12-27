@@ -88,10 +88,11 @@ describe('unit-ruleSites', function() {
         assert.strict.deepEqual(countAll(sect('buildDownloadSource'), re), 9, `R1b(buildDownloadSource) ${hint}`)
     })
 
-    it('R1 每個觸碰階段皆須包在 attempt 內: buildDownloadSource 三段 + readDownloadFields 一段', function() {
+    it('R1 每個觸碰階段皆須包在 attempt 內: buildDownloadSource 三段 + readDownloadFields 一段 + takeStreamRead 一段', function() {
         //三段分別為 identify streamRead / setup pipeline / materialize streamRead
         assert.strict.deepEqual(countAll(sect('buildDownloadSource'), /attempt\(/g), 3, `R1c(buildDownloadSource) ${hint}`)
         assert.strict.deepEqual(countAll(sect('readDownloadFields'), /attempt\(/g), 1, `R1c(readDownloadFields) ${hint}`)
+        assert.strict.deepEqual(countAll(sect('takeStreamRead'), /attempt\(/g), 1, `R1c(takeStreamRead) ${hint}`)
 
         //三個階段名稱須存在, 使 error 事件之訊息可辨識是哪一階段失敗
         for (let stage of ['identify streamRead', 'setup pipeline', 'materialize streamRead']) {
@@ -99,13 +100,22 @@ describe('unit-ruleSites', function() {
         }
     })
 
-    it('R1 已套之清理站點: destroyStreamRead 與 hasPipe 之屬性讀取須在 try 內', function() {
-        //兩者自第十一輪起併入其唯一呼叫者 WConverhpServer(帳本 R20);
+    it('R1 已套之清理站點: callStreamRead(destroyStreamRead 所用者)、hasPipe、isStreamRead 與 countErrorListener 之讀取須在 try 內', function() {
+        //自第十一輪起併入其唯一呼叫者 WConverhpServer(帳本 R20);
         //本條鎖的是「屬性讀取在 try 內」這件事, 與它住在哪個檔無關, 故錨點改取各自之函式區段
         let d = sect('destroyStreamRead')
         assert.strict.deepEqual(d !== '', true, 'server 內找不到 destroyStreamRead')
-        //2026-12-03(帳本 R36): pipe 之讀取改經 hasPipe(其內自有 try), destroy 讀入 d 後判定; 斷言之意不變: 屬性讀取須在 try 內
-        assert.strict.deepEqual(d.indexOf('try') > 0 && d.indexOf('try') < d.indexOf('hasPipe(v)') && d.indexOf('try') < d.indexOf('v.destroy'), true, 'destroyStreamRead 之 try 須包住屬性讀取(第四輪 #31 之修正)')
+        //2026-12-03(帳本 R36): pipe 之讀取改經 hasPipe(其內自有 try); 2026-12-25(帳本 R40): destroy 之讀取改經 callStreamRead(其內自有 try); 斷言之意不變: 屬性讀取須在 try 內
+        assert.strict.deepEqual(/\bv\s*(\.|\?\.|\[)/.test(d), false, 'destroyStreamRead 不得自行讀取串流之屬性(第四輪 #31 之修正)')
+        let c = sect('callStreamRead')
+        assert.strict.deepEqual(c.indexOf('try') > 0 && c.indexOf('try') < c.indexOf('v[name]'), true, 'callStreamRead 之 try 須包住屬性讀取')
+
+        //2026-12-26: instanceof 讀取原型(代理物件可於此拋錯), 監聽數讀取物件自身之狀態, 皆須在 try 內
+        for (let [fn, key] of [['isStreamRead', 'v instanceof stream.Readable'], ['countErrorListener', 'v instanceof EventEmitter']]) {
+            let t = sect(fn)
+            assert.strict.deepEqual(t.indexOf('try {') > 0 && t.indexOf('try {') < t.indexOf(key) && t.indexOf(key) < t.indexOf('catch (err)'), true, `${fn} 之 try 須包住原型之讀取`)
+            assert.strict.deepEqual(countAll(t, /instanceof/g), 1, `${fn} 之原型讀取須恰一處`)
+        }
 
         let h = sect('hasPipe')
         assert.strict.deepEqual(h !== '', true, 'server 內找不到 hasPipe')
@@ -399,8 +409,16 @@ describe('unit-ruleSites', function() {
     it('R12 驗證函數之時限: verifyConn 只由 checkConn 呼叫一處, 其 Promise 一律經 pmTimeout 等候', function() {
         //why: 依跨套件規格, 非同步之驗證須有時限(2026-12-24 由呼叫端責任改判為套件責任); 行為面由 test/api-verifyTimeout.test.mjs 鎖
         assert.strict.deepEqual(countAll(src.server, /= verifyConn\(inp\)/g), 1, `R12 verifyConn 之呼叫須恰一處 ${hint}`)
-        assert.strict.deepEqual(countAll(src.server, /await pmTimeout\(m, checkTimeoutMs\)/g), 1, `R12 checkConn 須以 pmTimeout 等候 ${hint}`)
-        assert.strict.deepEqual(countAll(src.server, /await m\b/g), 0, 'R12 checkConn 不得無時限等候')
+        assert.strict.deepEqual(countAll(src.server, /pmTimeout\(/g), 1, `R12 等候之站點須恰一處 ${hint}`)
+        assert.strict.deepEqual(countAll(src.server, /const r = verifyConn\(inp\)[^;]*?\sm = typeof r === 'boolean' \? r : await pmTimeout\(\(async\(\) => r\)\(\), checkTimeoutMs\)/g), 1, `R12 checkConn: 不是布林者一律包成原生 Promise 並以 pmTimeout 等候 ${hint}`)
+        let iConn = src.server.indexOf('async function checkConn(inp) {')
+        let conn = src.server.slice(iConn, src.server.indexOf('return m === true', iConn))
+        assert.strict.deepEqual([iConn > 0, countAll(conn, /\bawait\b/g), countAll(conn, /\bispm\(|instanceof|toString/g)], [true, 1, 0], 'R12 checkConn 不得無時限等候, 亦不得依型別標籤判定要不要等候')
+        //2026-12-26: ispm 只得用於套件自建之 Promise(evEmit 之 pm、建構期之 pmStart ×2), 不得用於應用端之回傳值
+        assert.strict.deepEqual((src.server.match(/\bispm\(\w+\)/g) || []).sort(), ['ispm(pm)', 'ispm(pmStart)', 'ispm(pmStart)'], `R12 ispm 之站點 ${hint}`)
+        for (let k of ['client', 'mmg', 'csh', 'cth']) {
+            assert.strict.deepEqual(countAll(src[k], /\bispm\(/g), 0, `R12 ${k} 不得以 ispm 判定 ${hint}`)
+        }
         assert.strict.deepEqual(countAll(src.server, /pm2resolve/g), 0, 'R12 不得改用 pm2resolve(其對 reason 為 cancelled 者之特例會改變事件文字)')
     })
 
@@ -528,6 +546,10 @@ describe('unit-ruleSites', function() {
         //cbProgress: 保護只由 ctx.wrapProgress 擁有(send 與 sendDataSlice 各包一次), 不得再自行手寫保護
         assert.strict.deepEqual(countAll(c, /ctx\.wrapProgress\(/g), 2, 'R27 cbProgress 須經 ctx.wrapProgress(send、sendDataSlice 各一)')
         assert.strict.deepEqual(countAll(c, /isfun\(cbProgress\)|isCallbackFun\(cbProgress\)|cbProgressRaw|bCbProgressErr|bCbProgErr/g), 0, 'R27 不得於 ctx.wrapProgress 以外自行補預設或手寫進度保護')
+        //其拋錯與所回傳之 Promise 之拒絕(R13)經同一個只報首次之出口, 回傳值不看型別標籤、不等候; 行為面由 test/api-callbackOptions.test.mjs 鎖
+        let w = c.slice(c.indexOf('ctx.wrapProgress = (cb) => {'), c.indexOf('ctx.callApp = (fn) => {'))
+        assert.strict.deepEqual(/let report = \(err\) => \{\s+if \(!bErr\) \{\s+bErr = true\s+ctx\.emit\('error', `cbProgress error: \$\{getErrorMessage\(err\)\}`\)\s+\}\s+\}/.test(w), true, 'R13 wrapProgress 之失敗須經 report, 只報首次一則')
+        assert.strict.deepEqual(/try \{\s+Promise\.resolve\(cb\(msg\)\)\.catch\(report\)[^\n]*\s+\}\s+catch \(err\) \{\s+report\(err\)\s+\}/.test(w), true, 'R13 wrapProgress 須接住 cbProgress 之拋錯與回傳之拒絕, 且不等候')
         let iSds = c.indexOf('let sendDataSlice = async(ctx, ')
         let iWrap = c.indexOf('cbProgress = ctx.wrapProgress(cbProgress)', iSds)
         let iFirstCall = c.indexOf('cbProgress({', iSds)
@@ -589,8 +611,8 @@ describe('unit-ruleSites', function() {
     it('R17 回前端之錯誤訊息不得含伺服器路徑與底層細節: /ulctr 之內部呼叫一律經 internal', function() {
         //why: 內部例外(worker、合併佇列)之訊息常含伺服器絕對路徑; 原本原樣進入錯誤封包 —— 暫存資料夾不在時前端收到
         //`Error: fd[<伺服器絕對路徑>] is not a folder` 且伺服器 0 則事件(實測第十輪 A11/N5)。internal 使細節只進 error 事件
-        assert.strict.deepEqual(countAll(src.server, /(?<!\.)internal\('/g), 3, `R17 internal 之站點數(check total hash、check slices hash、push merge task; 不計 reply.internal) ${hint}`)
-        assert.strict.deepEqual(countAll(src.server, /await (checkTotalHash|checkSlicesHash|mmg\.push)\(/g), 0, `R17 不得繞過 internal 直接 await 內部呼叫 ${hint}`)
+        assert.strict.deepEqual(countAll(src.server, /(?<!\.)internal\('/g), 4, `R17 internal 之站點數(check total hash、check slices hash、push merge task、get merge task; 不計 reply.internal) ${hint}`)
+        assert.strict.deepEqual(countAll(src.server, /await (checkTotalHash|checkSlicesHash|mmg\.(push|get))\(/g), 0, `R17 不得繞過 internal 直接 await 內部呼叫 ${hint}`)
     })
 
     it('R17 回前端之錯誤訊息為固定文字: reply.* 與各 reject 之引數除下列各處外皆為字串字面', function() {
@@ -606,6 +628,7 @@ describe('unit-ruleSites', function() {
             'reply.output(bs.error)': 2, //buildDownloadSource 之兩種固定訊息, 原因另置於 reason 只進事件
             'Promise.reject(`<mode> failed`)': 1, //mode 已檢核為四個字面之一
             'Promise.reject(we)': 2, //workerError: 模式名加 worker 之固定訊息
+            'Promise.reject(err.value)': 1, //internal: 以 wrapAppReject 包裝之應用端拒絕值, 為應用端對前端之回覆(同 procApp 之 pm.reject(err))
         }
         let got = {}
         let nLiteral = 0
@@ -642,8 +665,11 @@ describe('unit-ruleSites', function() {
         //行為面之保護見 test/unit-mergeGeneration.test.mjs 與 test/api-uploadMergeIntegrity.test.mjs; 本條鎖住結構
         let ms = readCode('src/mergeSlices.mjs')
         assert.strict.deepEqual(countAll(ms, /writeFileSync/g), 0, `R18 worker 不得寫任何狀態標記 ${hint}`)
-        assert.strict.deepEqual(countAll(ms, /fsGetFileXxHash\(fpOut\)/g), 1, `R18 worker 須回傳合併檔之雜湊供核對 ${hint}`)
-        assert.strict.deepEqual(countAll(src.mmg, /writeFileSync\(ps\.fpd/g), 2, `R18 .done 之寫入者須恰為 2(合併後核對相符、verifyMerged 驗證相符) ${hint}`)
+        assert.strict.deepEqual(countAll(ms, /retryOnBusy\(\(\) => hashFile\(fpOut\)\)/g), 1, `R18、R37 worker 須回傳合併檔之雜湊供核對, 且遇占用時重試 ${hint}`)
+        assert.strict.deepEqual(countAll(src.mmg, /writeFileSync\(ps\.fpd/g), 2, `R18 .done 之寫入者須恰為 2(合併後核對相符、verifyAndMark 核對相符) ${hint}`)
+        assert.strict.deepEqual(countAll(src.mmg, /await retryOnBusy\(\(n\) => \(n === 1 \? fs\.writeFileSync\(ps\.fpd, '', 'utf8'\) : verifyAndMark\(fileHash, ps\)\)\)/g), 1, `R18、R37 合併完成後之 .done 須遇占用時重試, 且重試者須重新核對合併檔 ${hint}`)
+        assert.strict.deepEqual(countAll(src.mmg, /\bverifyAndMark\(/g), 2, `R18 核對後隨即寫 .done 之唯一實作 verifyAndMark 之使用處(verifyMerged、合併完成後之重試) ${hint}`)
+        assert.strict.deepEqual(countAll(src.mmg, /h = await hashFile\(ps\.fp\)\r?\n\s+if \(h === fileHash\) \{\r?\n\s+fs\.writeFileSync\(ps\.fpd, '', 'utf8'\)\r?\n/g), 1, `R18 verifyAndMark 於雜湊相符之次行即寫 .done, 兩者之間不得有其他敘述 ${hint}`)
         assert.strict.deepEqual(countAll(src.mmg, /await renameFile\(ps\.fpm, ps\.fp\)/g), 1, `R18 合併檔之正式名須只由 rename 產生 ${hint}`)
         assert.strict.deepEqual(countAll(src.mmg, /renameFile\(/g), 1, `R18 改名站點須恰一處(合併檔之發布) ${hint}`)
         assert.strict.deepEqual(countAll(src.mmg, /await removeStateFile\(ps\.fpd\)/g), 1, `R18 新一代合併前須使舊 .done 失效 ${hint}`)
@@ -656,11 +682,11 @@ describe('unit-ruleSites', function() {
     it('R37 檔案之改名與刪除經占用重試之單一擁有者 retryOnBusy; Safe 系以 retries: 0 使用且檢查回傳值; 切片之正式名只由改名產生', function() {
         //why: 同一資料夾有他方(他人之上傳、合併之 worker、防毒、索引)同時存取時, 直接寫正式名會截斷、刪掉他方之成果, 單次改名或刪除會因短暫占用而誤判失敗;
         //wsemi Safe 系內建之重試為同步阻塞(預設實測約 325ms), 於伺服器主執行緒須以 retries: 0 使用而由計時器等待。行為面見 api-sliceParallel、api-downloadAtomic、unit-mergeBusy、unit-retryOnBusy
-        assert.strict.deepEqual({ client: countAll(src.client, /retryOnBusy\(/g), server: countAll(src.server, /retryOnBusy\(/g), mmg: countAll(src.mmg, /retryOnBusy\(/g) }, { client: 2, server: 2, mmg: 2 }, `R37 改名與刪除各一處 ${hint}`)
+        assert.strict.deepEqual({ client: countAll(src.client, /retryOnBusy\(/g), server: countAll(src.server, /retryOnBusy\(/g), mmg: countAll(src.mmg, /retryOnBusy\(/g) }, { client: 2, server: 2, mmg: 3 }, `R37 改名與刪除各一處, mmg 另有合併完成後之寫 .done ${hint}`)
         for (let k of ['client', 'server', 'mmg']) {
             assert.strict.deepEqual(src[k].includes(`import retryOnBusy from './retryOnBusy.mjs'`), true, `R37 ${k} 須自 src/retryOnBusy.mjs 取得`)
             assert.strict.deepEqual(countAll(src[k], /background: true/g), k === 'mmg' ? 0 : 1, `R37 ${k} 之背景重試只用於無人等待其結果之刪除 ${hint}`)
-            assert.strict.deepEqual(countAll(src[k], /fsDeleteFile\(|['"`](EPERM|EBUSY|EACCES)['"`]/g), 0, `R37 ${k} 不得使用不檢回傳之 fsDeleteFile, 亦不得自行判定占用類錯誤碼`)
+            assert.strict.deepEqual(countAll(src[k], /fsDeleteFile\(|['"`](EPERM|EBUSY|EACCES|EMFILE|ENFILE)['"`]/g), 0, `R37 ${k} 不得使用不檢回傳之 fsDeleteFile, 亦不得自行判定占用類與開檔數過多之錯誤碼`)
         }
 
         //mmg: Safe 系各一處, 皆 retries: 0 且經 mustOk 檢查回傳值
@@ -779,7 +805,7 @@ describe('unit-ruleSites', function() {
             }
             return r
         }
-        let expectCalls = { client: 4, server: 15, mmg: 6 } //client: ctx.log ×4(wait、retry、兩個回應形狀); server: diag ×14 + dg ×1(responseU8aStreamWithError); mmg: dg ×6; 2026-12-22 各加 1: 暫存檔刪不掉只記錄(切片之暫存檔、合併之 .merging); 2026-12-24 server 加 2: 未設定驗證之提示、切片接收時未預期之例外
+        let expectCalls = { client: 4, server: 16, mmg: 7 } //client: ctx.log ×4(wait、retry、兩個回應形狀); server: diag ×15 + dg ×1(responseU8aStreamWithError); mmg: dg ×7; 2026-12-22 各加 1: 暫存檔刪不掉只記錄(切片之暫存檔、合併之 .merging); 2026-12-24 server 加 2: 未設定驗證之提示、切片接收時未預期之例外; 2026-12-25 server 加 1: 上傳控制請求之內部失敗, mmg 加 1: 合併完成後 .done 寫不進去
         for (let [k, n] of Object.entries(expectCalls)) {
             let calls = callsOf(src[k])
             assert.strict.deepEqual(calls.length, n, `R33 ${k} 診斷呼叫站點數 ${calls.length} 與期望 ${n} 不符 ${hint}\n${calls.join('\n')}`)
@@ -848,10 +874,10 @@ describe('unit-ruleSites', function() {
         assert.strict.deepEqual(countAll(src.client, /isCallbackFun\((getToken|cb|onTrace)\)/g), 3, 'R36 client 之 getToken、wrapProgress 之 cb 與 onTrace 須經 isCallbackFun')
         assert.strict.deepEqual(countAll(src.client, /getTrace\(opt\)/g), 0, 'R36 onTrace 不得以整份 opt 直交 getTrace(其以 typeof 判定, 略過可用性判定)')
         assert.strict.deepEqual(countAll(src.server, /isCallbackFun\(verifyConn\)/g), 1, 'R36 server 之 verifyConn 須經 isCallbackFun')
-        //isfun 之允許站點(判使用端值者只有 hasPipe 與 destroyStreamRead; 其餘為套件內部或 axios 之值), 新增即須歸類
+        //isfun 之允許站點(判使用端值者只有 hasPipe 與 callStreamRead; 其餘為套件內部或 axios 之值), 新增即須歸類
         let allow = {
             'WConverhpClient.mjs': 1, //drainResponse(axios 回應之 resume)
-            'WConverhpServer.mjs': 4, //hasPipe、destroyStreamRead、responseU8aStreamWithError 之 opt.diag(套件自傳)、procApp 之 funThen(套件自傳)
+            'WConverhpServer.mjs': 4, //hasPipe、callStreamRead、responseU8aStreamWithError 之 opt.diag(套件自傳)、procApp 之 funThen(套件自傳)
             'managerMergeSlices.mjs': 3, //diagOf、funLog、funConsume(皆由伺服器傳入)
             'isCallbackFun.mjs': 1,
             'retryOnBusy.mjs': 1, //平台計時器之 unref
@@ -861,9 +887,12 @@ describe('unit-ruleSites', function() {
             assert.strict.deepEqual(countAll(readCode(`src/${fn}`), /\bisfun\(/g), allow[fn] || 0, `R36 src/${fn} 之 isfun 站點數不符`)
         }
         let d = sect('destroyStreamRead')
-        assert.strict.deepEqual(d.includes('hasPipe(v) === true'), true, 'R36 destroyStreamRead 須以 hasPipe 之確定判定認定串流')
-        assert.strict.deepEqual(d.includes('chkReadable(d) === \'\' && isfun(d)'), true, 'R36 destroyStreamRead 之 destroy 須先判可讀')
-        assert.strict.deepEqual(d.includes('Reflect.apply(d, v, [])') && !/v\.destroy\(/.test(d), true, 'R36 destroyStreamRead 須呼叫判定過之值, 不重讀 v.destroy')
+        assert.strict.deepEqual(d.includes('(isStream || isStreamRead(v))'), true, 'R36 destroyStreamRead 須經 isStreamRead 認定串流')
+        assert.strict.deepEqual(/let b = hasPipe\(v\)\s+if \(b !== null\) \{\s+return b\s+\}\s+try \{\s+return v instanceof stream\.Readable\s+\}\s+catch \(err\) \{\s+return false\s+\}/.test(sect('isStreamRead')), true, 'R36 isStreamRead 須以 hasPipe 之確定判定為準, 只有不可讀而無從判定者才改以 Node 之 Readable 判定')
+        assert.strict.deepEqual(d.includes('callStreamRead(v, \'destroy\', [])'), true, 'R36 destroyStreamRead 之 destroy 須經 callStreamRead')
+        assert.strict.deepEqual(sect('holdStreamRead').includes('callStreamRead(v, \'on\', [\'error\', fun])'), true, 'R36 holdStreamRead 之 on 須經 callStreamRead')
+        assert.strict.deepEqual(countAll(src.server, /\bcallStreamRead\(/g), 3, `R36 callStreamRead: 定義、holdStreamRead、destroyStreamRead ${hint}`)
+        assert.strict.deepEqual(/try \{\s+let f = v\[name\]\s+if \(chkReadable\(f\) === '' && isfun\(f\)\) \{\s+let r = Reflect\.apply\(f, v, args\)[^\n]*\s+if \(r !== v\) \{\s+Promise\.resolve\(r\)\.catch\(\(\) => \{\}\)\s+\}\s+\}\s+\}\s+catch \(err\) \{\}/.test(sect('callStreamRead')), true, 'R36 callStreamRead 之方法只讀一次且先判可讀, 呼叫判定過之值, 拋錯與拒絕者略過')
     })
 
     it('R38 驗證通過前不得讀入、解壓、解析請求本體, 不得發事件: 本體一律以未讀取之串流交給 handler, 收取與解析只在 admit 之後', function() {
@@ -929,18 +958,98 @@ describe('unit-ruleSites', function() {
         }
     })
 
+    it('R39 讀不到狀態不等於不存在: 上傳管線以狀態檔有無決定後續者一律經 hasFile, 讀不到即以固定訊息拋出; fsIsFile、fsIsFolder 之站點以各檔數釘住', function() {
+        //why: fsIsFile 對取不到狀態者(EPERM、EBUSY、EMFILE)亦回 false, 據以判為「沒有」即重新合併、刪除標記、覆寫已儲存之結果或再次呼叫應用端。行為面由 test/unit-mergeUnreadable.test.mjs 與 test/api-mergeUnreadable.test.mjs 逐站點鎖住
+        assert.strict.deepEqual(countAll(src.mmg, /\bhasFile\(/g), 10, `R39 hasFile 之站點數(push 之 .error、合併檔、.done; get 之 .ro、.error、合併檔、.done; 改名前之原檔; 刪除標記失敗後; 驗證失敗後) ${hint}`)
+        assert.strict.deepEqual(countAll(src.mmg, /\bfsGetEntryKind\(/g), 1, 'R39 取狀態之唯一擁有者為 hasFile')
+        assert.strict.deepEqual(countAll(src.mmg, /\bchkFsResult\([^\n]*, msgUnreadable\)/g), 2, 'R39 讀不到者(取狀態、讀取儲存之結果)須以同一固定訊息拋出')
+        assert.strict.deepEqual(countAll(src.mmg, /\b(existsSync|statSync|lstatSync|accessSync)\(/g), 0, 'R39 managerMergeSlices 不得另以他法判定有無')
+        let iUnlock = src.mmg.indexOf('await removeStateFile(')
+        let sPushHead = src.mmg.slice(src.mmg.indexOf('let qPush = '), src.mmg.indexOf('await verifyMerged('))
+        assert.strict.deepEqual([countAll(sPushHead, /\bhasFile\(ps\.(fpe|fp|fpd)\)/g), iUnlock > src.mmg.indexOf('await verifyMerged(')], [3, true], 'R39 push 須於驗證與刪除標記之前取三者之狀態')
+
+        //檔案雜湊之唯一擁有者為 src/hashFile.mjs(失敗帶錯誤碼); worker 之 checkTotalHash 只決定要不要重傳, 刻意不改
+        let gotHash = {}
+        for (let fn of fs.readdirSync('src').filter((v) => v.endsWith('.mjs'))) {
+            let n = countAll(stripCode(`src/${fn}`), /\b(fsGetFileXxHash|hashFile)\((?!fp\) \{)/g)
+            if (n > 0) {
+                gotHash[fn] = n
+            }
+        }
+        assert.strict.deepEqual(gotHash, {
+            'checkTotalHash.mjs': 1,
+            'hashFile.mjs': 1,
+            'managerMergeSlices.mjs': 1, //既有合併檔之驗證
+            'mergeSlices.mjs': 1, //合併結果之核對
+        }, `R39 取檔案雜湊之站點 ${hint}`)
+
+        //以各檔數釘住: 新增一處即須於帳本登記「已改」或「刻意不改」及其理由
+        let got = {}
+        for (let fn of fs.readdirSync('src').filter((v) => v.endsWith('.mjs'))) {
+            let n = countAll(stripCode(`src/${fn}`), /\b(fsIsFile|fsIsFolder)\(/g)
+            if (n > 0) {
+                got[fn] = n
+            }
+        }
+        assert.strict.deepEqual(got, {
+            'WConverhpServer.mjs': 2, //建構期建立暫存夾、/slc 改名之 canRetry
+            'checkTotalHash.mjs': 2, //完整檔有無(只決定要不要重傳)、診斷細節
+            'mergeSlices.mjs': 1, //切片有無(false 即合併失敗, 不動切片)
+        }, `R39 fsIsFile、fsIsFolder 之站點 ${hint}`)
+
+        //應用端之拒絕值須先於發事件判定, 否則應用端之正常拒絕會多一則事件且原值被換成固定訊息
+        let sInternal = src.server.slice(src.server.indexOf('let internal = async(stage, fn) => {'))
+        let iReject = sInternal.indexOf('if (appRejectSet.has(err)) {')
+        let iEmit = sInternal.indexOf('evEmit(\'error\'')
+        assert.strict.deepEqual(iReject > 0 && iReject < iEmit, true, 'R39 internal 須先辨識應用端之拒絕值')
+    })
+
+    it('R40 應用端交出之串流於交出之當下即掛 error 監聽, 只由本套件關閉或經 stream.pipeline, 不直接交給 hapi', function() {
+        //行為面由 test/api-downloadStreamFail.test.mjs 鎖
+        //交出點: streamRead 只於 takeStreamRead 讀取並掛監聽; 於原 resolve 之前呼叫; 其後各處用同一個讀得之值
+        assert.strict.deepEqual(countAll(src.server, /\btakeStreamRead\b/g), 2, `R40 takeStreamRead: 定義、交予 procApp 1 ${hint}`)
+        assert.strict.deepEqual(countAll(src.server, /get\([^()]*, 'streamRead'\)/g), 2, `R40 streamRead 之讀取: takeStreamRead、readOutput 之 rf.fields(套件自產) ${hint}`)
+        assert.strict.deepEqual(/get\(output, 'streamRead'\)\s+\}\)\s+if \(a\.ok && a\.value && hasPipe\(a\.value\) !== false\) \{\s+holdStreamRead\(a\.value\)\s+\}\s+return a\s/.test(sect('takeStreamRead')), true, 'R40 takeStreamRead 讀得之值除確定不像串流者外皆須掛監聽')
+        assert.strict.deepEqual(/if \(!taken\.has\(output\)\) \{\s+taken\.set\(output, funTake\(output\)\)\s+\}\s+return taken\.get\(output\)/.test(src.server), true, 'R40 procApp 對每個交出之值只取用一次')
+        assert.strict.deepEqual(/pmm\.resolve = \(output\) => \{\s+take\(output\)\s+if \(bSettle\) \{\s+drop\(output\)\s+return\s+\}\s+bSettle = true\s+resolve\(output\)\s+\}/.test(src.server), true, 'R40 procApp 須於原 resolve 之前取用, 再次交出者只處置其串流')
+        assert.strict.deepEqual(/pmm\.reject = \(err\) => \{\s+bSettle = true\s+reject\(err\)\s+\}/.test(src.server), true, 'R40 procApp 之拒絕亦為落定, 其後才交出者不採用')
+        assert.strict.deepEqual(/let drop = async\(output\) => \{\s+let used = await pmm\.then\(take, \(\) => null\)\s+let o = output\s+try \{\s+o = await output\s+\}\s+catch \(err\) \{\}[^\n]*\s+funDrop\(take\(o\), used\)\s+\}/.test(src.server), true, 'R40 未採用者與採用者皆須落定後才判定是否為同一串流')
+        assert.strict.deepEqual(/return procApp\('download', \[input\], \(output, take\) => \{\s+return \{ output, streamRead: take\(output\) \}\s+\}, takeStreamRead, dropStreamRead\)/.test(src.server), true, 'R40 procDownload 須於交出之當下即取 streamRead, 並沿用該值')
+        assert.strict.deepEqual(/let a = r\.streamRead\s*if \(k !== 'streamRead'\) \{\s*a = attempt\(/.test(sect('readDownloadFields')), true, 'R40 readDownloadFields 不得重讀 streamRead')
+
+        //掛監聽之擁有者: 同一物件只掛一次
+        assert.strict.deepEqual(countAll(src.server, /\bholdStreamRead\(/g), 3, `R40 holdStreamRead: 定義、takeStreamRead、destroyStreamRead ${hint}`)
+        assert.strict.deepEqual(/if \(!streamReadHeld\.has\(v\)\) \{\s+streamReadHeld\.add\(v\)[^\n]*\s+let fun = \(\) => \{\}\s+let n = countErrorListener\(v\)\s+callStreamRead\(v, 'on', \['error', fun\]\)\s+if \(n >= 0 && countErrorListener\(v\) <= n\) \{\s+EventEmitter\.prototype\.on\.call\(v, 'error', fun\)\s+\}\s+\}/.test(sect('holdStreamRead')), true, 'R40 holdStreamRead 對同一物件只掛一次, 且以前後之監聽數確認已掛上')
+        assert.strict.deepEqual([countAll(src.server, /\bcountErrorListener\(/g), countAll(src.server, /EventEmitter\.prototype\.on\b/g)], [3, 1], `R40 countErrorListener: 定義、holdStreamRead 2; 直接以 EventEmitter 掛監聽只得於 holdStreamRead ${hint}`)
+        assert.strict.deepEqual(countAll(sect('countErrorListener'), /EventEmitter\.prototype\.listenerCount\.call\(v, 'error'\)/g), 1, 'R40 監聽數不經應用端物件自身之方法取得')
+
+        //未採用者: 與採用者不是同一串流才關閉
+        assert.strict.deepEqual(/if \(a\.value !== get\(used, 'value'\)\) \{\s+destroyStreamRead\(a\.value\)\s+\}/.test(sect('dropStreamRead')), true, 'R40 dropStreamRead 只得關閉與採用者不同之串流')
+        assert.strict.deepEqual([countAll(src.server, /\bdropStreamRead\b/g), countAll(src.server, /\bisStreamRead\(/g)], [2, 2], `R40 dropStreamRead: 定義、交予 procApp; isStreamRead: 定義、destroyStreamRead ${hint}`)
+
+        //關閉: 銷毀之前先經 holdStreamRead; HEAD 由本套件關閉來源
+        assert.strict.deepEqual(/if \(v && \(isStream \|\| isStreamRead\(v\)\)\) \{\s+holdStreamRead\(v\)\s+callStreamRead\(v, 'destroy', \[\]\)\s+\}/.test(sect('destroyStreamRead')), true, 'R40 destroyStreamRead 須於取 destroy 之前先經 holdStreamRead')
+        assert.strict.deepEqual(/if \(forHead\) \{\s+destroyStreamRead\(streamRead, true\)\s+return \{ source: '' \}\s+\}/.test(sect('buildDownloadSource')), true, 'R40 forHead 須由本套件關閉來源')
+        assert.strict.deepEqual(countAll(src.server, /source: streamRead\b/g), 0, `R40 應用端之串流不得直接交給 hapi ${hint}`)
+        assert.strict.deepEqual(countAll(src.server, /\bdestroyStreamRead\(/g), 8, `R40 destroyStreamRead: 定義 1、使用 7 ${hint}`)
+        assert.strict.deepEqual(countAll(src.server, /stream\.pipeline\(streamRead, counter, /g), 1, `R40 其餘下載本體經 stream.pipeline ${hint}`)
+    })
+
     it('sgud/rule/rulebook.md 須存在且涵蓋本檔之全部規則', function() {
         //帳本自 2026-09-10 起獨立為 CLAUDE_rulebook.md(原位於 CLAUDE.md 之「規則帳本」一節), 2026-10-22 起依全域設定之 sgud 配置移至 sgud/rule/rulebook.md(納入 git 版控);
         //CLAUDE.md 只留工作規則與指向附檔之說明, 執行經驗另於 sgud/exp/experience.md
         //第十輪: 原清單只列 R1–R7, R8 以後之規則(本檔亦有其斷言)缺頁不會紅 —— 清單範圍比本檔所鎖之規則窄(帳本 R4b 之教訓同型)
-        let doc = fs.readFileSync('sgud/rule/rulebook.md', 'utf8')
+        //2026-12-26 起帳本依類型分冊(sgud/rule/rulebook_<類型>.md): 讀全部 rulebook*.md 依檔名排序合併後比對, 主檔 rulebook.md 仍須存在
+        let files = fs.readdirSync('sgud/rule').filter((f) => /^rulebook.*\.md$/.test(f)).sort()
+        assert.strict.deepEqual(files.includes('rulebook.md'), true, 'sgud/rule/rulebook.md 不存在')
+        let doc = files.map((f) => fs.readFileSync(`sgud/rule/${f}`, 'utf8')).join('\n')
         assert.strict.deepEqual(doc.includes('# 規則帳本'), true, 'sgud/rule/rulebook.md 缺少標題')
         //第十二輪: 補 R19–R26(原清單只到 R18, R19–R25 缺頁不會紅 —— 與上述第十輪之教訓同型, B 卷 ③-6)
         //2026-10-13: 補 R27(前端中止之單一擁有者); 2026-10-29: 補 R30(計時器相關測試之同步點); 2026-11-19: 補 R31(原清單漏列)與 R32(不可讀值之探針); 2026-11-24: 補 R33(診斷輸出經單一出口、不印資料值)
-        for (let r of ['### R1 ', '### R2 ', '### R3 ', '### R4 ', '### R4b ', '### R4c ', '### R5 ', '### R6 ', '### R7 ', '### R8 ', '### R9 ', '### R10 ', '### R11 ', '### R12 ', '### R13 ', '### R14 ', '### R15 ', '### R16 ', '### R17 ', '### R18 ', '### R19 ', '### R20 ', '### R21 ', '### R22 ', '### R23 ', '### R24 ', '### R25 ', '### R26 ', '### R27 ', '### R28 ', '### R29 ', '### R30 ', '### R31 ', '### R32 ', '### R33 ', '### R35 ', '### R36 ', '### R37 ', '### R38 ']) {
-            assert.strict.deepEqual(doc.includes(r), true, `sgud/rule/rulebook.md 缺少 ${r.trim()}`)
+        for (let r of ['### R1 ', '### R2 ', '### R3 ', '### R4 ', '### R4b ', '### R4c ', '### R5 ', '### R6 ', '### R7 ', '### R8 ', '### R9 ', '### R10 ', '### R11 ', '### R12 ', '### R13 ', '### R14 ', '### R15 ', '### R16 ', '### R17 ', '### R18 ', '### R19 ', '### R20 ', '### R21 ', '### R22 ', '### R23 ', '### R24 ', '### R25 ', '### R26 ', '### R27 ', '### R28 ', '### R29 ', '### R30 ', '### R31 ', '### R32 ', '### R33 ', '### R35 ', '### R36 ', '### R37 ', '### R38 ', '### R39 ', '### R40 ']) {
+            assert.strict.deepEqual(doc.includes(r), true, `sgud/rule/ 之 rulebook*.md 缺少 ${r.trim()}`)
         }
-        assert.strict.deepEqual(doc.split('**盤點指令**').length - 1 >= 4, true, 'sgud/rule/rulebook.md 之盤點指令數不足')
+        assert.strict.deepEqual(doc.split('**盤點指令**').length - 1 >= 4, true, 'sgud/rule/ 之 rulebook*.md 之盤點指令數不足')
     })
 
     it('CLAUDE.md 須指向 sgud/rule/rulebook.md 與 sgud/exp/experience.md', function() {

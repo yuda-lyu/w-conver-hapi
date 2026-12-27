@@ -163,7 +163,7 @@ describe('api-hostileValueProbe', function() {
                         assert.strict.deepEqual(r.returnType, 'error', tag) //不得被當成成功(含選用欄位)
                         assert.strict.deepEqual(r.error, `invalid ${field}`, tag)
                         assert.strict.deepEqual(r.nErrs, 1, tag) //帳本 R5: 一次失敗恰一則
-                        assert.strict.deepEqual(new RegExp(`output error: invalid ${field}(\\[[^\\]]*\\])?: \\S+`).test(r.errs[0]), true, `事件須帶原因(判定時拋錯者): ${tag}`)
+                        assert.strict.deepEqual(new RegExp(`output error: invalid ${field}(\\[(\\[Function\\]|[^\\]]*)\\])?: \\S+`).test(r.errs[0]), true, `事件須帶原因(判定時拋錯者): ${tag}`) //值之文字取自 wsemi 之 getErrorMessage, 函數為 '[Function]'(wsemi 1.9.126 起; 其前為空字串)
                     })
                 }
             }

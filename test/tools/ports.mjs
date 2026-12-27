@@ -148,6 +148,7 @@ let alloc = [
     ['e2e-consoleNoValues', 2, '供應頁面之伺服器 + 回應形狀不合之假後端(跨來源)'],
     ['unit-toolgBuild', 1, '建置產物 client 於 nodejs 下載之假伺服器'],
     ['api-sliceParallel', 1, '外部 serverHapi(以其 response 事件觀察請求終結)'],
+    ['api-mergeUnreadable', 1, '外部 serverHapi(以其 onPreResponse 使回應遺失); 另二台只以 inject 送請求, 不佔 port'],
     ['api-downloadAtomic', 1, ''],
     ['api-overLimit', 6, '自建伺服器 + 外部 serverHapi + 外部之 routes 設定四種'],
     ['api-verifyBeforeBody', 3, '自建伺服器 + 外部 serverHapi + 限制記憶體之子行程伺服器'],
@@ -159,6 +160,7 @@ let alloc = [
     ['api-replyFixedMessage', 2, '外部 serverHapi(包裝切片路由以取處理函數之回傳值) + 收取本體時拋錯之子行程伺服器'],
     ['api-missRoute', 6, '三種設定(CORS 全開 + 限定來源 + 停用)各一台自建伺服器與一台純 hapi 之對照'],
     ['api-optionsNotice', 1, '自建伺服器(其餘以未啟動之外部 serverHapi 與 inject 驗)'],
+    ['api-downloadStreamFail', 1, '子行程伺服器'],
 ]
 
 //slots, 各檔之配額與(首次取用時才取得之)埠: name -> { count, ports }

@@ -3,12 +3,13 @@ import retryOnBusy from '../src/retryOnBusy.mjs'
 
 
 /**
- * unit: 改名與刪除之占用重試(帳本 R37)
+ * unit: 檔案操作遇占用或開檔數過多之重試(帳本 R37)
  *
  * 契約:
- *   - 只有占用類錯誤碼(EPERM、EBUSY、EACCES)才重試, 其餘原因一次即交出, 且原因原樣(同一物件)
+ *   - 只有占用類(EPERM、EBUSY、EACCES)與開檔數過多(EMFILE、ENFILE)之錯誤碼才重試, 其餘原因一次即交出, 且原因原樣(同一物件)
  *   - 共 7 次嘗試, 各次間隔 50、100、200、400、800、1600ms(合計 3150ms), 用盡即以最後一次之原因拒絕
  *   - background(無人等待其結果, 如刪除暫存檔): 7 次用盡後續試 3 次, 間隔 3200、6400、12800ms, 後三次之計時器不使行程延後結束
+ *   - 每次嘗試以其次序(自 1 起)為引數: 供呼叫端於重試時多做一步(如寫完成標記之前重新核對; 帳本 R18)
  *   - 首次嘗試於呼叫當下同步執行: client 之中止須於 abort() 之同步期間刪除暫存檔, 依賴此性質
  *   - canRetry 供呼叫端排除「同碼而非占用」者(Windows 上改名之目標為資料夾時亦回 EPERM)
  *   - wait 供呼叫端以可中止之延遲代之, 其拒絕即停止重試並以該原因拒絕
@@ -49,6 +50,16 @@ describe('unit-retryOnBusy', function() {
         assert.strict.deepEqual(ms, [], '成功者不等待')
     })
 
+    it('每次嘗試以其次序為引數: 自 1 起逐次加 1', async function() {
+        let ns = []
+        let { wait } = mkWait()
+        let r = await rejectOf(retryOnBusy((...args) => {
+            ns.push(args)
+            throw mkErr('EBUSY')
+        }, { wait }))
+        assert.strict.deepEqual([r.bReject, ns], [true, [[1], [2], [3], [4], [5], [6], [7]]])
+    })
+
     it('給 wait: 等待全由 wait 決定, 其放行後立即再試, 不另起計時器(另起者不隨呼叫端中止而結束)', async function() {
         let { ms, wait } = mkWait()
         let msTimer = []
@@ -73,8 +84,8 @@ describe('unit-retryOnBusy', function() {
         assert.strict.deepEqual(msTimer.filter((t) => t !== 0), [])
     })
 
-    for (let code of ['EPERM', 'EBUSY', 'EACCES']) {
-        it(`占用類錯誤碼 ${code}: 前兩次失敗、第三次成功 → 共 3 次嘗試, 間隔依序 50、100`, async function() {
+    for (let code of ['EPERM', 'EBUSY', 'EACCES', 'EMFILE', 'ENFILE']) {
+        it(`可重試之錯誤碼 ${code}: 前兩次失敗、第三次成功 → 共 3 次嘗試, 間隔依序 50、100`, async function() {
             let n = 0
             let { ms, wait } = mkWait()
             let r = await retryOnBusy(() => {
@@ -105,8 +116,8 @@ describe('unit-retryOnBusy', function() {
         assert.strict.deepEqual(ms.reduce((a, b) => a + b, 0), 3150)
     })
 
-    it('非占用類之原因(ENOENT、EEXIST、無 code 之錯誤、字串、undefined): 只嘗試 1 次, 原因原樣拒絕', async function() {
-        for (let reason of [mkErr('ENOENT'), mkErr('EEXIST'), new Error('plain'), 'msg', undefined]) {
+    it('其餘之原因(ENOENT、EEXIST、ENAMETOOLONG、EIO、無 code 之錯誤、字串、undefined): 只嘗試 1 次, 原因原樣拒絕', async function() {
+        for (let reason of [mkErr('ENOENT'), mkErr('EEXIST'), mkErr('ENAMETOOLONG'), mkErr('EIO'), new Error('plain'), 'msg', undefined]) {
             let n = 0
             let { ms, wait } = mkWait()
             let r = await rejectOf(retryOnBusy(() => {

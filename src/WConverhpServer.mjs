@@ -1,6 +1,7 @@
 import path from 'path'
 import fs from 'fs'
 import stream from 'stream'
+import { EventEmitter } from 'events'
 import { validateHeaderValue } from 'http'
 import Hapi from '@hapi/hapi'
 import Inert from '@hapi/inert' //提供靜態檔案
@@ -63,12 +64,27 @@ let msDrain = 60 * 1000
 let diagDefault = getDiag({}, { safeKeys: ['msgShape'] })
 
 
+//appRejectSet, wrapAppReject, 合併查詢途中應用端 upload 事件之拒絕值之包裝: 佇列查詢之失敗有兩種來源, 應用端之拒絕值須原樣交回前端且不另發事件, 套件自身之失敗(狀態讀不到)須發一則事件並回固定訊息(帳本 R5、R17);
+//以包裝之參照識別(帳本 R29), 不讀拒絕值之形狀: 應用端可拒絕任何值, 含與套件自身之失敗同形之 Error
+//置於模組層: 同一隊列之併發查詢共用同一次應用端呼叫(見 managerMergeSlices 之 consuming), 共用者可來自同行程內指向同一暫存夾之另一實例
+let appRejectSet = new WeakSet()
+let wrapAppReject = (value) => {
+    let o = { value }
+    appRejectSet.add(o)
+    return o
+}
+
+
+//streamReadHeld, 已掛 error 監聽之應用端串流(帳本 R40): 同一物件重複交出者不再掛, 監聽數不隨交出次數增加
+let streamReadHeld = new WeakSet()
+
+
 //=== 本檔專用之內部函式 =========================================================================
-//以下十三者除 withToken、parseControlPacket(R38 之解析)、parseCount(R4 之遠端入口)與 drainPayload(R38 之丟棄收尾; 四者只被本檔使用)外原各自為一個單檔, 第十一輪依帳本 R20 併入: 判準為「唯有**重要且需獨立測試**之函數(如 managerMergeSlices),
+//以下各者除 isStreamRead、callStreamRead、countErrorListener、holdStreamRead、takeStreamRead、dropStreamRead(R40)、withToken、parseControlPacket(R38 之解析)、parseCount(R4 之遠端入口)與 drainPayload(R38 之丟棄收尾; 十者只被本檔使用)外原各自為一個單檔, 第十一輪依帳本 R20 併入: 判準為「唯有**重要且需獨立測試**之函數(如 managerMergeSlices),
 //或**多檔共用**之函數, 才獨立成檔」。九者皆只被本檔使用、且皆無獨立單元測試, 故不具獨立成檔之理由。
-//排列依相依順序: attempt → isValidHeaderValue → hasPipe → buildDownloadSource → readDownloadFields
-//  → validDownloadField → destroyStreamRead → encodeOut → responseU8aStream / WithError → withToken → parseControlPacket → parseCount → drainPayload → callApp
-//仍獨立成檔者: isSafeId(三檔共用)、sanitizeFilename(兩檔共用 + 有單元測試)、retryOnBusy(三檔共用 + 有單元測試)、routeSpec(有單元測試)、
+//排列依相依順序: attempt → isValidHeaderValue → hasPipe → isStreamRead → callStreamRead → countErrorListener → holdStreamRead → takeStreamRead → destroyStreamRead → dropStreamRead → buildDownloadSource → readDownloadFields
+//  → validDownloadField → encodeOut → responseU8aStream / WithError → withToken → parseControlPacket → parseCount → drainPayload → callApp
+//仍獨立成檔者: isSafeId(三檔共用)、sanitizeFilename(兩檔共用 + 有單元測試)、retryOnBusy(四檔共用 + 有單元測試)、hashFile(兩檔共用)、routeSpec(有單元測試)、
 //  managerMergeSlices(重要 + 有單元測試)、三個 worker(建置輸入)
 
 
@@ -164,6 +180,154 @@ function hasPipe(v) {
 
 
 /**
+ * 判定應用端交出之值是否為須由本套件關閉之串流
+ *
+ * 取 hasPipe 之確定判定; pipe 不可讀而判定失敗(null)者, 改以是否為 Node 之 Readable 判定, 其亦無從判定者為否(帳本 R32、R40)
+ *
+ * @param {*} v 輸入任意值
+ * @returns {Boolean} 回傳是否為串流
+ */
+function isStreamRead(v) {
+    let b = hasPipe(v)
+    if (b !== null) {
+        return b
+    }
+    try {
+        return v instanceof stream.Readable
+    }
+    catch (err) {
+        return false
+    }
+}
+
+
+/**
+ * 呼叫應用端串流之方法(on、destroy); 任何失敗皆略過, 不影響呼叫端之其後處置
+ *
+ * 方法只讀一次, 判定之值即呼叫之值(帳本 R36; dspec〈輸入參數之檢測機制〉K4): accessor 每次可回不同值; 不可讀或非函數者不呼叫
+ * 方法回傳 Promise 者(如各方法皆為非同步之代理物件), 其拒絕亦略過(帳本 R40); 不看其型別標籤, 凡不是該串流自身者一律視為可能之 Promise
+ *
+ * why try 須包住屬性讀取本身而非只包呼叫: 應用端物件之方法可為會拋錯之 getter 或 Proxy trap,
+ * 只包呼叫時該例外會逸出 handler, hapi 只能回裸 HTTP 500 且伺服器不發 error 事件(帳本 R1)
+ *
+ * @param {*} v 輸入應用端交出之串流
+ * @param {String} name 輸入方法名稱字串
+ * @param {Array} args 輸入呼叫參數陣列
+ */
+function callStreamRead(v, name, args) {
+    try {
+        let f = v[name]
+        if (chkReadable(f) === '' && isfun(f)) {
+            let r = Reflect.apply(f, v, args) //以串流物件為接收者
+            if (r !== v) {
+                Promise.resolve(r).catch(() => {})
+            }
+        }
+    }
+    catch (err) {}
+}
+
+
+/**
+ * 取物件現有之 error 監聽數
+ *
+ * @param {*} v 輸入任意值
+ * @returns {Integer} 回傳監聽數, 不是 Node 之 EventEmitter 或無從讀取者回傳 -1
+ */
+function countErrorListener(v) {
+    try {
+        return v instanceof EventEmitter ? EventEmitter.prototype.listenerCount.call(v, 'error') : -1
+    }
+    catch (err) {
+        return -1
+    }
+}
+
+
+/**
+ * 使應用端交出之串流恆有 error 之監聽(帳本 R40): 該串流開啟或關閉失敗時, 服務照常
+ *
+ * 先經應用端之 on; 其不可用, 或呼叫後監聽數沒有增加者, 改以 EventEmitter 之 on 掛上
+ * why 以前後之監聽數核對, 不以監聽函數查找: 應用端之 on 可把監聽函數包裝後才掛上(觀測、記錄之常見手法), 查找不到即會重複掛
+ *
+ * 監聽不改變回應、不另發事件; 同一物件只掛一次, 故 on 亦只讀一次
+ *
+ * @param {Object} v 輸入應用端交出之串流
+ */
+function holdStreamRead(v) {
+    try {
+        if (!streamReadHeld.has(v)) {
+            streamReadHeld.add(v) //非物件者拋錯而略過
+            let fun = () => {}
+            let n = countErrorListener(v)
+            callStreamRead(v, 'on', ['error', fun])
+            if (n >= 0 && countErrorListener(v) <= n) {
+                EventEmitter.prototype.on.call(v, 'error', fun)
+            }
+        }
+    }
+    catch (err) {}
+}
+
+
+/**
+ * 讀取應用端 download 事件回傳物件之 streamRead, 為串流者即掛 error 之監聽(帳本 R40)
+ *
+ * why 須於應用端交出之當下呼叫(見 procApp 之 funTake): pm 之 then 為微工作, 晚於交出之當輪
+ * 讀得之值即其後處置所用之值(readDownloadFields 不重讀): accessor 每次可回不同值, 重讀所得之另一個串流即無監聽亦無人關閉
+ *
+ * 只略過確定不像串流者(Buffer、字串、plain object 等, 其 on 不得呼叫); pipe 讀取拋錯而無從判定者(hasPipe 回 null)亦掛
+ *
+ * @param {*} output 輸入應用端交出之值
+ * @returns {Object} 回傳 attempt 之結果
+ */
+function takeStreamRead(output) {
+    let a = attempt('read field[streamRead]', () => {
+        return get(output, 'streamRead')
+    })
+    if (a.ok && a.value && hasPipe(a.value) !== false) {
+        holdStreamRead(a.value)
+    }
+    return a
+}
+
+
+/**
+ * 清理應用端交出之串流
+ *
+ * 只對「像串流(有pipe)且可destroy」者呼叫, 不對任意值(Buffer、字串、數值、plain object)盲呼叫destroy
+ * 「像串流」依 isStreamRead 判定; destroy 須為可讀之函數(帳本 R32、R36)
+ * 銷毀之前先經 holdStreamRead(帳本 R40)
+ *
+ * 本函數不回報成敗: 清理為盡力而為, 失敗不應改變呼叫端之錯誤處置流程
+ *
+ * @param {*} v 輸入應用端交出之值
+ * @param {Boolean} [isStream=false] 輸入呼叫端是否已確認 v 為可讀串流布林值, 預設false; 為true時不再判定
+ */
+function destroyStreamRead(v, isStream = false) {
+    if (v && (isStream || isStreamRead(v))) {
+        holdStreamRead(v)
+        callStreamRead(v, 'destroy', [])
+    }
+}
+
+
+/**
+ * 關閉應用端交出而未採用之串流(帳本 R40): 再次交出者, 或拒絕之後才交出者
+ *
+ * 與採用者為同一物件者不動, 其由採用者之處置關閉
+ *
+ * @param {Object} a 輸入未採用之值其 takeStreamRead 之結果
+ * @param {Object|null} used 輸入採用之值其 takeStreamRead 之結果, 沒有採用者(已拒絕)為 null
+ */
+function dropStreamRead(a, used) {
+    if (a.value !== get(used, 'value')) {
+        destroyStreamRead(a.value)
+    }
+}
+
+
+/**
  * 將應用端交出之streamRead收斂為可交給hapi之回應本體, 並保證實送位元組數與fileSize一致
  *
  * why: 伺服器以fileSize寫Content-Length, 應用端給錯時hapi與node皆不會替套件擋:
@@ -190,7 +354,7 @@ function hasPipe(v) {
  * @param {Number} fileSize 輸入應用端宣告之位元組數(已經呼叫端以isValidFileSize檢核並以cint正規化)
  * @param {Function} funError 輸入長度不符時之回報函數, 參數為原因字串
  * @param {Object} [opt={}] 輸入設定物件, 預設{}
- * @param {Boolean} [opt.forHead=false] 輸入本次是否為HEAD請求布林值, 預設false。HEAD不送本體故不建計數串流, 直接交來源供hapi收尾
+ * @param {Boolean} [opt.forHead=false] 輸入本次是否為HEAD請求布林值, 預設false。HEAD不送本體故不建計數串流, 由本套件關閉來源而以空字串交給hapi
  * @returns {Object} 回傳 { source } 或 { error, reason };error為回前端之公開訊息, reason供error事件
  */
 function buildDownloadSource(streamRead, fileSize, funError, opt = {}) {
@@ -229,9 +393,10 @@ function buildDownloadSource(streamRead, fileSize, funError, opt = {}) {
             return { error: 'invalid streamRead', reason: 'streamRead is already destroyed or ended (each download event must provide a new stream)' }
         }
 
-        //check, HEAD不建pipeline, 直接交來源供hapi收尾
+        //check, HEAD不建pipeline: 由本套件關閉來源(帳本 R40), 不交給hapi; 標頭皆由路由給定, 與本體無關
         if (forHead) {
-            return { source: streamRead }
+            destroyStreamRead(streamRead, true)
+            return { source: '' }
         }
 
         //階段3 建立pipeline: 其內部會讀來源之pipe等方法, Proxy可於此拋錯
@@ -351,16 +516,21 @@ function buildDownloadSource(streamRead, fileSize, funError, opt = {}) {
  * 就此失去引用且未被 destroy, 其 fd 持續開啟。實測(tmp/probe_r9_rest.mjs 第1節): 四欄之中後三欄拋錯時
  * 串流皆為 destroyed=false。三條下載路由原有之註解「讀取失敗時尚未取得串流引用, 無從清理」僅對「首欄即拋錯」成立
  *
- * @param {Object} r 輸入應用端download事件所resolve之物件
+ * streamRead 不於此讀取, 取交出當下已讀得者(見 takeStreamRead)
+ *
+ * @param {Object} r 輸入 procDownload 之結果 { output, streamRead }; output 為應用端download事件所resolve之物件, streamRead 為 takeStreamRead 之回傳
  * @param {Array} keys 輸入本次需要之欄位名稱陣列
  * @returns {Object} 回傳 { ok: true, fields } 或 { ok: false, field, cause, fields };後者之 fields 為失敗前已讀到者
  */
 function readDownloadFields(r, keys) {
     let fields = {}
     for (let k of keys) {
-        let a = attempt(`read field[${k}]`, () => {
-            return get(r, k)
-        })
+        let a = r.streamRead
+        if (k !== 'streamRead') {
+            a = attempt(`read field[${k}]`, () => {
+                return get(r.output, k)
+            })
+        }
         if (!a.ok) {
             return { ok: false, field: k, cause: a.cause, fields } //fields為已成功讀到者, 供呼叫端清理
         }
@@ -457,32 +627,6 @@ function validDownloadField(name, v) {
         return { ok: false, value: undefined, cause: a.cause }
     }
     return { ok: a.value.ok, value: a.value.value, cause: '' }
-}
-
-
-/**
- * 清理應用端交出之串流
- *
- * 只對「像串流(有pipe)且可destroy」者呼叫, 不對任意值(Buffer、字串、數值、plain object)盲呼叫destroy
- * 「像串流」取 hasPipe 之確定判定(true): pipe 不可讀而判定失敗(null)者不銷毀; destroy 須為可讀之函數(帳本 R32、R36)
- *
- * why try須包住屬性讀取本身而非只包v.destroy(): 應用端物件之pipe/destroy可能是會拋錯之getter或Proxy trap,
- * 只包v.destroy()時該例外會逸出handler, hapi只能回裸HTTP 500且伺服器不發error事件 —— 與本函數要收斂之情形同型
- *
- * 本函數不回報成敗: 清理為盡力而為, 失敗不應改變呼叫端之錯誤處置流程
- *
- * @param {*} v 輸入應用端交出之值
- */
-function destroyStreamRead(v) {
-    try {
-        if (v && hasPipe(v) === true) {
-            let d = v.destroy //只讀一次: 判定之值即呼叫之值(dspec〈輸入參數之檢測機制〉K4); accessor 每次可回不同值
-            if (chkReadable(d) === '' && isfun(d)) {
-                Reflect.apply(d, v, []) //以串流物件為接收者
-            }
-        }
-    }
-    catch (err) {}
 }
 
 
@@ -888,22 +1032,22 @@ function callApp(ev, evEmit, name, args, pm, funError) {
  * @param {Integer} [opt.port=8080] 輸入Hapi伺服器所在port正整數，預設8080，須為1至65535。埠被占用等啟動失敗時不拋出，以error事件通知。本套件各整數選項(port、sizeSlice、sizeMsg、maxNodes、delayForSlice、checkTimeoutMs)須為安全整數(Number.isSafeInteger)，亦接受十進位之數字字串，Infinity與超出安全範圍者(如Number.MAX_SAFE_INTEGER+1)、十六進位等前綴寫法(如'0x10')一律視為無效取預設；另各依其用途有值域上限(port為65535、delayForSlice與checkTimeoutMs為計時器上限2147483647)，超過者亦取預設。上列選項與apiName、tokenType給了而無效時靜默取預設，要於主控台得知請給debug:true。給予serverHapi時不作用
  * @param {Boolean} [opt.useInert=true] 輸入是否提供瀏覽pathStaticFiles資料夾內檔案之布林值，預設true。靜態檔案不經verifyConn，即對所有連線者公開。未給(undefined或null)時取預設；有給但非布林值(如字串'false'、數值0)時不提供靜態檔案並發一則error事件，不會退回提供。給予serverHapi時不作用
  * @param {String} [opt.pathStaticFiles='dist'] 輸入當useInert=true時提供瀏覽資料夾字串，預設'dist'。未給(undefined或null)時取預設；有給但非有效字串時不提供靜態檔案並發一則error事件，不會改為公開預設資料夾。給予serverHapi時不作用
- * @param {String} [opt.pathUploadTemp='./uploadTemp'] 輸入暫時存放切片上傳檔案資料夾字串，預設'./uploadTemp'。未給(undefined或null)時取預設；有給但無效(非字串、空字串、只含空白、含NUL字元)時不建立亦不寫入任何資料夾並發一則error事件，上傳相關請求一律以錯誤訊息'upload is unavailable'拒絕且前端不重試，不會改寫到預設資料夾，其他功能不受影響。資料夾內之切片名為<packageId>_<序號>(packageId即fileHash)，接收中之切片先寫入該次請求專用之暫存檔slc-<packageId>_<序號>-<隨機識別>.tmp，收妥後才改名為切片，故同時上傳同一檔者互不影響；另有合併檔(<fileHash>，合併中為<fileHash>.merging)與狀態標記檔(<fileHash>.done為合併完成、<fileHash>.error為合併失敗、<fileHash>.q<隊列>.ro為該次上傳已由upload事件處理完成之結果)，為合併佇列之狀態載體，前端重送查詢時據以回傳相同結果而不重複觸發upload事件；上傳可能仍在進行時不得刪除，應用端可依修改時間清理確定已結束者。本套件不自動清除此資料夾內之任何檔案：被放棄之上傳(含前端中止)留下之切片、合併檔與狀態標記檔皆留存(再次上傳同一內容時據以續傳或去重)，伺服器行程於接收中結束者另留下slc-…tmp暫存檔(不再被使用，可依修改時間清理)
+ * @param {String} [opt.pathUploadTemp='./uploadTemp'] 輸入暫時存放切片上傳檔案資料夾字串，預設'./uploadTemp'。未給(undefined或null)時取預設；有給但無效(非字串、空字串、只含空白、含NUL字元)時不建立亦不寫入任何資料夾並發一則error事件，上傳相關請求一律以錯誤訊息'upload is unavailable'拒絕且前端不重試，不會改寫到預設資料夾，其他功能不受影響。資料夾內之切片名為<packageId>_<序號>(packageId即fileHash)，接收中之切片先寫入該次請求專用之暫存檔slc-<packageId>_<序號>-<隨機識別>.tmp，收妥後才改名為切片，故同時上傳同一檔者互不影響；另有合併檔(<fileHash>，合併中為<fileHash>.merging)與狀態標記檔(<fileHash>.done為合併完成、<fileHash>.error為合併失敗、<fileHash>.q<隊列>.ro為該次上傳已由upload事件處理完成之結果)，為合併佇列之狀態載體，前端重送查詢時據以回傳相同結果而不重複觸發upload事件；上傳可能仍在進行時不得刪除，應用端可依修改時間清理確定已結束者。合併檔或狀態標記檔暫時讀不到(權限、占用、開檔數過多等)時，該次合併請求或查詢回錯誤(前端依重試原則重送)並發一則error事件(訊息以can not read the state of the upload files結尾，系統錯誤碼見診斷輸出之errCode)，不刪除合併檔、切片與已儲存之結果，不重新合併，亦不再次觸發upload事件，恢復可讀後之重送即得正確結果；惟合併完成後核對或改名途中讀不到者，切片已於合併時逐片刪除，伺服器於約3秒內重試，仍讀不到即該次合併失敗，前端須重新上傳整檔；合併完成後<fileHash>.done寫不進去者亦同樣重試(每次重試前重新核對合併檔，期間內容被改動者即該次合併失敗)，仍寫不進去時合併檔保留而不算失敗(診斷輸出can not write .done file)，由前端其後之查詢核對合併檔並補寫，不須重傳。本套件不自動清除此資料夾內之任何檔案：被放棄之上傳(含前端中止)留下之切片、合併檔與狀態標記檔皆留存(再次上傳同一內容時據以續傳或去重)，伺服器行程於接收中結束者另留下slc-…tmp暫存檔(不再被使用，可依修改時間清理)
  * @param {String} [opt.apiName='api'] 輸入API名稱字串，預設'api'
  * @param {String} [opt.tokenType='Bearer'] 輸入token類型字串，預設'Bearer'
  * @param {Integer} [opt.sizeSlice=1024*1024] 輸入切片上傳檔案之切片檔案大小整數，單位為Byte，預設為1024*1024。須與前端之sizeSlice一致，伺服器以此為單一切片請求(/slc)之本體上限並據以判定切片是否完整，check-total-hash會回傳此值供前端比對，不一致時前端upload會以sizeSlice mismatch訊息終止
  * @param {Integer} [opt.sizeMsg=100*1024*1024] 輸入單次請求本體大小上限整數，單位為Byte，預設為100*1024*1024。適用於除切片上傳(/slc)外之各API，此類請求須將整個本體讀入記憶體，故一律於verifyConn通過後才讀取。/main以本值為上限；/ulctr、/dwgfn、/dw之本體只為少量JSON，另有固定上限而取其與本值之小者：/ulctr為16MB(最大者為切片雜湊清單，每片約36位元組，16MB約可容46萬片，以預設sizeSlice計約為450GB之檔案，更大之檔案須前後端一併加大sizeSlice)，/dwgfn與/dw為64KB。超過上限會回應413且不觸發execute/upload/download事件；一律於verifyConn通過後才判定(故verifyConn與handler事件已觸發)，並收下剩餘本體而丟棄(不存、不解析)，收完或滿60秒才回應，使前端能收到413而不是連線中斷。未通過verifyConn者不論本體大小與Content-Type皆立即回應permission denied而不收本體，此時本體仍在傳送之前端可能只得到連線中斷；唯Content-Length大於Number.MAX_SAFE_INTEGER者於verifyConn之前即回應413並關閉連線(大於2^64-1者由Node於剖析標頭時即回應400)，同樣不收本體。/main與/slc之本體為本套件之二進位內容，不檢查Content-Type；/ulctr、/dwgfn、/dw之本體須為未壓縮之JSON物件：Content-Encoding有給而非identity、Content-Type有給而非application/json(含application/*+json)、非JSON、頂層非物件或含__proto__鍵者，皆回應invalid request packet並發一則error事件。切片上傳之單次請求上限為sizeSlice，大檔案總大小不受此限制，請改用upload
  * @param {Integer} [opt.maxNodes=5000000] 輸入/main請求封包之元素數上限正整數，預設5000000。元素數為封包主區塊(去除二進位段之JSON文字)中字串以外之「{」「[」「,」之個數，字串內容與型別陣列等二進位資料不計。超過者於解析之前即拒絕：回應too many elements in payload(前端不重試)、發一則error事件、不觸發execute事件。sizeMsg只限位元組數，而大量極小元素之封包解析後所需之記憶體遠大於本體：5000000個元素之較差形狀(巢狀之單鍵物件)依實測推估約需2GB記憶體(由較少元素之實測按比例推估，未以5000000個實跑)，解析期間行程不處理其他請求，記憶體較小之主機請調低。一般紀錄資料每元素約5至19位元組，須傳送大量數值者請改用型別陣列(如Float64Array、Uint8Array，不計入元素數)，或調高本選項
  * @param {Integer} [opt.maxSizeUpload=null] 輸入單一上傳檔案之大小上限正整數，單位為Byte，預設null為不限制。超過者於寫入任何檔案之前即拒絕：回應file is too large(前端不重試)，不發error事件、不觸發upload事件。切片請求與合併請求以切片總數判定(上限為maxSizeUpload除以sizeSlice之無條件進位)，故實際可落地之大小至多超出本值不足一個切片。只限單一檔案：檔案總量、同時上傳數與暫存資料夾之清理仍由應用端負責。有給但無效(非正之安全整數；可用十進位之數字字串，十六進位等前綴寫法視為無效)時不會退回不限制：發一則error事件，上傳相關請求一律以錯誤訊息'upload is unavailable'拒絕且前端不重試，其他功能不受影響
- * @param {Function} [opt.verifyConn=()=>{return true}] 輸入呼叫API時檢測函數，可為sync或async函數，回傳(或resolve)嚴格等於true才放行，回傳其他值、拋錯、reject或逾checkTimeoutMs仍未落定一律視為不通過而回應permission denied，預設()=>{return true}。未給(undefined或null，含鍵名拼錯)時全部放行，並於建構時輸出一則提示(no verification is set...，見logDetail與funLog)；刻意公開者請明給()=>true即不提示。有給但非函數(如false、字串、物件)時本套件之API一律拒絕(permission denied)並發一則error事件，不會退回全部放行；async generator函數(async function*，呼叫只回傳AsyncGenerator物件而永遠得不到true)與讀取即拋錯之值(如已撤銷之Proxy、讀Symbol.toStringTag即拋之函數)亦屬非函數，同此處置且不會被呼叫。呼叫時各API之請求本體皆尚未讀取(參數req為hapi之請求物件，POST者其req.payload為未讀取之串流)，通過後本套件才讀取，故請以authorization、query、headers判定，不可讀取或消耗req.payload。作用於本套件之API，不作用於靜態檔案(見useInert)
- * @param {Integer} [opt.checkTimeoutMs=10000] 輸入等候verifyConn所回Promise之時限正整數，單位ms，預設10000，須為1至2147483647。逾時視為不通過：回應permission denied並發一則error事件(verifyConn error for apiType[...]: timeout[...ms])，其後才得到之結果(含true)不採用。只對回傳Promise者有效；同步函數執行中無法中斷，不受此限，須自行避免長時間執行。已開始之等候不隨連線中斷或stop而取消：verifyConn之Promise一直未落定時，行程於stop完成後最長延後本時限才會自行結束，故不宜設得過大
+ * @param {Function} [opt.verifyConn=()=>{return true}] 輸入呼叫API時檢測函數，可為sync或async函數，回傳(或resolve)嚴格等於true才放行，回傳其他值、拋錯、reject或逾checkTimeoutMs仍未落定一律視為不通過而回應permission denied，預設()=>{return true}。回傳布林值者直接採用；其餘皆以Promise等候其結果(含Promise之子類別、帶自訂Symbol.toStringTag之Promise與具then方法之物件)，不具then方法者(如1、'true'、物件、undefined)不通過。未給(undefined或null，含鍵名拼錯)時全部放行，並於建構時輸出一則提示(no verification is set...，見logDetail與funLog)；刻意公開者請明給()=>true即不提示。有給但非函數(如false、字串、物件)時本套件之API一律拒絕(permission denied)並發一則error事件，不會退回全部放行；async generator函數(async function*，呼叫只回傳AsyncGenerator物件而永遠得不到true)與讀取即拋錯之值(如已撤銷之Proxy、讀Symbol.toStringTag即拋之函數)亦屬非函數，同此處置且不會被呼叫。呼叫時各API之請求本體皆尚未讀取(參數req為hapi之請求物件，POST者其req.payload為未讀取之串流)，通過後本套件才讀取，故請以authorization、query、headers判定，不可讀取或消耗req.payload。作用於本套件之API，不作用於靜態檔案(見useInert)
+ * @param {Integer} [opt.checkTimeoutMs=10000] 輸入等候verifyConn所回Promise之時限正整數，單位ms，預設10000，須為1至2147483647。逾時視為不通過：回應permission denied並發一則error事件(verifyConn error for apiType[...]: timeout[...ms])，其後才得到之結果(含true)不採用。只對回傳Promise(含具then方法之物件)者有效；同步函數執行中無法中斷，不受此限，須自行避免長時間執行。已開始之等候不隨連線中斷或stop而取消：verifyConn之Promise一直未落定時，行程於stop完成後最長延後本時限才會自行結束，故不宜設得過大
  * @param {Array} [opt.corsOrigins=['*']] 輸入允許跨域網域陣列，若給予['*']代表允許全部('*'須單獨出現)，預設['*']。給予單一字串時視為只含該網域之陣列；給予false或[](含只有空字串者)代表停用跨域：不回應CORS標頭，瀏覽器無法跨來源讀取回應(伺服器端之存取控制仍由verifyConn決定)；陣列中之空字串會被忽略。給予其他值、或hapi不接受之陣列(如含非字串元素、'*'與其他網域並存)時同樣停用跨域並發一則error事件，不會退回允許全部，建構時亦不拋出。給予serverHapi時不作用(跨域由外部伺服器決定)，若仍有給予則發一則error事件告知。回應一律以Access-Control-Expose-Headers曝露Return-Type、Return-Msg、Return-Retryable、Content-Disposition四個標頭，使前端(browser)與API不同源時download仍可讀取成敗與檔名
  * @param {Integer} [opt.delayForSlice=100] 輸入切片上傳檔案API用延遲響應時間，單位ms，預設100
  * @param {Boolean} [opt.debug=false] 輸入是否對「給了而無效因此改用預設」之選項輸出提示，須為true才生效，預設false。適用於port、apiName、tokenType、sizeSlice、sizeMsg、maxNodes、delayForSlice、checkTimeoutMs，另對未宣告之鍵名(如誤拼之verifyconn)提示。提示只含鍵名、應為之種類與所用之預設，不含傳入之值；有給funLog者交給它，否則以console.warn輸出；同一鍵每個行程只提示一次。只影響輸出，不影響各選項之採用值
- * @param {Boolean} [opt.logDetail=false] 輸入診斷輸出是否於console改輸出遮罩後之細節，須為true才生效，預設false。本套件於console之診斷輸出(應用端監聽器或verifyConn拋錯、未設定verifyConn之提示、本體接收中斷、切片寫入失敗、合併失敗、啟動/路由註冊/停止失敗、無效選項等)預設一律只輸出固定詞彙與安全摘要(錯誤類別與代碼、第幾片/共幾片、型別與鍵名形狀)，不輸出錯誤訊息原文、堆疊、請求內容(如queueId、packageId)與伺服器路徑；細節仍以error事件通知應用端(不受本選項影響)。true時改輸出經wsemi遮罩(憑證鍵名之值與token=值等憑證樣式)後之細節，其餘內容原樣，故不宜長期開啟
+ * @param {Boolean} [opt.logDetail=false] 輸入診斷輸出是否於console改輸出遮罩後之細節，須為true才生效，預設false。本套件於console之診斷輸出(應用端監聽器或verifyConn拋錯、未設定verifyConn之提示、本體接收中斷、切片寫入失敗、上傳控制請求之內部失敗、合併失敗、合併完成標記寫入失敗、啟動/路由註冊/停止失敗、無效選項等)預設一律只輸出固定詞彙與安全摘要(錯誤類別與代碼、第幾片/共幾片、型別與鍵名形狀)，不輸出錯誤訊息原文、堆疊、請求內容(如queueId、packageId)與伺服器路徑；細節仍以error事件通知應用端(不受本選項影響)。true時改輸出經wsemi遮罩(憑證鍵名之值與token=值等憑證樣式)後之細節，其餘內容原樣，故不宜長期開啟
  * @param {Function} [opt.funLog=null] 輸入診斷輸出函數，格式為(label, safe, detail)=>{}，預設null。給函數時本套件之診斷輸出(同logDetail所列，含啟動訊息'Server running at: ...'與debug之提示)只交給它而不寫console(傳入()=>{}即關閉console輸出；logDetail不作用)；label為固定詞彙之字串，safe為安全摘要純物件(可能為undefined)，detail為遮罩後之細節(該則診斷無細節時不傳)。其拋錯與回傳值(含rejection)皆忽略，不影響請求與結果
  * @param {Object} [opt.serverHapi=null] 輸入外部提供之Hapi伺服器物件，預設null。給予時本套件只於其上註冊通訊路由與一個onRequest擴充(只對請求目標不含路徑者回應400，其餘放行)，不啟動伺服器、不註冊@hapi/inert，故port、useInert、pathStaticFiles、corsOrigins不作用，跨域與靜態檔案由外部提供者自行設定；外部提供者須自行於其routes.cors設定additionalExposedHeaders含Return-Type、Return-Msg、Return-Retryable、Content-Disposition，否則前端(browser)與API不同源時download會失效。外部伺服器之routes.payload設定不影響本套件之各API；以routes.ext設定或以server.ext註冊之onPreAuth照常執行，惟以server.rules之處理函數回傳ext.onPreAuth者不作用於本套件之五條POST路由，須改以前兩者為之；未命中任何路由之請求由外部伺服器自行處置(自建伺服器則於收取本體之前即回應404，帶本體之OPTIONS亦同)；本體超過上限之413為一般回應而非hapi之Boom，於onPreResponse以isBoom統一改寫錯誤者不會收到，須改看狀態碼。路由註冊失敗(如與既有路由衝突)時以error事件通知，已註冊之部分路由不會回復。此模式下伺服器之生命週期由外部提供者擁有，請勿呼叫回傳物件之stop：其會停止整台外部伺服器(含其上之其他路由)，並觸發外部伺服器之onPreStop、onPostStop擴充與stop事件(即使外部伺服器尚未啟動)；外部伺服器啟動期間呼叫則被hapi拒絕而以error事件通知
- * @returns {Object} 回傳事件物件，可監聽事件execute、upload、download、handler、error。upload事件之input為{from,filename,filenameSafe,path,token}：from為'merge-slices-get'(切片合併完成)或'check-total-hash'(整檔已存在之去重)，path為合併檔之伺服器絕對路徑；**filename為用戶端所給之原值、未經淨化、不可信**(可含路徑分隔符、`..`、各平台非法字元、保留裝置名，亦可為非字串)，供顯示或保留目錄結構(如瀏覽器webkitdirectory之相對路徑)；**filenameSafe**為其淨化值(只取最末路徑段、去除非法字元與保留裝置名，無可用檔名時為空字串)，應用端以filename組落地路徑前須自行驗證，或直接改用filenameSafe；token為發出該請求者之token(取自authorization標頭，來源同download事件，未帶或授權方案不符者為空字串)。**以檔案雜湊與大小即可對應到既有合併檔，應用端須以token反查身分決定是否受理**：收到upload事件不代表該請求者傳送過檔案內容。拒絕受理者宜以pm.resolve回覆表示拒絕之結果：pm.reject依重試原則視為暫時失敗，由前端重試，合併完成後並持續輪詢直到應用端接受。token為憑證，故設為不可列舉：以input.token取得，將整個input展開、JSON化、印出或回覆時皆不含它；取出後不宜寫入紀錄，亦不可隨pm之回覆交出(回覆會存入pathUploadTemp之狀態標記檔並回給前端)。**監聽器須為同步函數，不可為async函數、亦不可回傳promise**：事件派發依EventEmitter規範丟棄監聽器之回傳值，其rejection無人觀察，於nodejs即unhandledRejection而使整個行程崩潰；非同步結果一律以事件所帶之pm回覆(pm即本套件提供之回覆通道，監聽器不需要第二條)，寫法為`wo.on('upload', (input, pm) => { doWork().then(pm.resolve, pm.reject) })`。監聽器之同步拋錯則由套件攔截：以error事件通知，該請求以錯誤回應，不會使伺服器行程崩潰。execute與upload事件之回傳值須能序列化(不可含BigInt或循環參照，此類值會使整包無法編碼)，不能者回錯誤封包並發error事件；download事件須resolve物件{streamRead,filename,fileSize,fileType}：streamRead為非objectMode之可讀串流(Buffer、Uint8Array、字串、數值、布林、可JSON化物件亦可，後數者由套件以JSON.stringify具體化後交出，故route之json政策replacer/space/suffix不套用於下載本體，需自訂序列化者請自行序列化後以字串或Buffer交出)，fileSize須為安全非負整數且等於實際位元組數(伺服器據以寫Content-Length，串流實送不符時以錯誤中止回應並發error事件使前端失敗，不會把不完整檔案當成功；Buffer等可事前具體化者不符則直接回錯誤封包)，fileType須為合法標頭值；欄位缺漏或值非法一律回錯誤封包並發error事件，不會懸置或回500。fileSize為0之空檔以HTTP 200與Content-Length:0回應(不採hapi預設之204，否則瀏覽器下載管理器會將下載標記為取消)。下載回應帶Content-Encoding:identity而不壓縮，使Content-Length得以保留供前端計算下載進度。瀏覽器下載管理器路徑(downloadByManager=true)對同一fileId會觸發兩次download事件(第一次僅取檔名並銷毀串流)，每次皆須交出新串流。回傳之物件另帶ready屬性：Promise，供等待伺服器就緒而不必以固定毫秒等待。自建伺服器時，於已開始監聽(hapi之start完成)且建構期事件(以error事件通知之埠被占用、暫存資料夾無法建立、選項無效等)皆已派發之後resolve為true；啟動失敗時(失敗已以error事件通知)resolve為false。給予serverHapi時，於路由註冊完成且建構期事件皆已派發之後resolve(路由註冊失敗者為false)，伺服器之啟動仍由外部提供者擁有，不在其等待範圍。ready恆resolve、不reject，亦不影響stop；建構期事件於建構後以1ms計時器派發，故應用端須於建構後同步註冊error監聽器才收得到，而等ready之後再斷言建構期事件之數量不會有競態。回傳之物件另帶stop方法：其回傳promise供等待伺服器真正停止(`await wo.stop()`)，該promise恆resolve，停止失敗以error事件通知而不外拋(外部serverHapi模式見該參數之說明)。**應用端未註冊某事件之監聽器時，該事件之請求會立即以錯誤封包回應並發一則error事件**(不會等待一個不存在的回覆)；upload之上傳管線亦同：未註冊upload監聽器時，切片上傳與check-total-hash、check-slices-hash、merge-slices-push於寫入任何暫存檔之前即以錯誤封包回應，前端upload於第一個請求(check-total-hash)即收到錯誤並依retryUpload重試後失敗，不會先傳完整檔(上傳途中才移除監聽器者，已傳之切片留於暫存資料夾，可續傳)；merge-slices-get對已承接之工作(已儲存結果之重送、同一隊列在途之消費)不受影響。而註冊了監聽器卻未呼叫pm者屬呼叫端自身之疏漏，套件不代為偵測。錯誤回應一律為HTTP 200並以Return-Type:error標頭與錯誤封包表達，唯瀏覽器下載管理器所用之GET下載路由(dwgf)以非2xx狀態碼表達(權限403、參數400、應用端無法提供檔案404、應用端交出之內容不合契約500)，使瀏覽器顯示下載失敗而不把錯誤內容存成檔案。回前端之錯誤訊息不含伺服器路徑與底層細節，細節一律以error事件通知
+ * @returns {Object} 回傳事件物件，可監聽事件execute、upload、download、handler、error。upload事件之input為{from,filename,filenameSafe,path,token}：from為'merge-slices-get'(切片合併完成)或'check-total-hash'(整檔已存在之去重)，path為合併檔之伺服器絕對路徑；**filename為用戶端所給之原值、未經淨化、不可信**(可含路徑分隔符、`..`、各平台非法字元、保留裝置名，亦可為非字串)，供顯示或保留目錄結構(如瀏覽器webkitdirectory之相對路徑)；**filenameSafe**為其淨化值(只取最末路徑段、去除非法字元與保留裝置名，無可用檔名時為空字串)，應用端以filename組落地路徑前須自行驗證，或直接改用filenameSafe；token為發出該請求者之token(取自authorization標頭，來源同download事件，未帶或授權方案不符者為空字串)。**以檔案雜湊與大小即可對應到既有合併檔，應用端須以token反查身分決定是否受理**：收到upload事件不代表該請求者傳送過檔案內容。拒絕受理者宜以pm.resolve回覆表示拒絕之結果：pm.reject依重試原則視為暫時失敗，由前端重試，合併完成後並持續輪詢直到應用端接受。token為憑證，故設為不可列舉：以input.token取得，將整個input展開、JSON化、印出或回覆時皆不含它；取出後不宜寫入紀錄，亦不可隨pm之回覆交出(回覆會存入pathUploadTemp之狀態標記檔並回給前端)。**監聽器須為同步函數，不可為async函數、亦不可回傳promise**：事件派發依EventEmitter規範丟棄監聽器之回傳值，其rejection無人觀察，於nodejs即unhandledRejection而使整個行程崩潰；非同步結果一律以事件所帶之pm回覆(pm即本套件提供之回覆通道，監聽器不需要第二條)，寫法為`wo.on('upload', (input, pm) => { doWork().then(pm.resolve, pm.reject) })`。監聽器之同步拋錯則由套件攔截：以error事件通知，該請求以錯誤回應，不會使伺服器行程崩潰。execute與upload事件之回傳值須能序列化(不可含BigInt或循環參照，此類值會使整包無法編碼)，不能者回錯誤封包並發error事件；download事件須resolve物件{streamRead,filename,fileSize,fileType}：streamRead為非objectMode之可讀串流(Buffer、Uint8Array、字串、數值、布林、可JSON化物件亦可，後數者由套件以JSON.stringify具體化後交出，故route之json政策replacer/space/suffix不套用於下載本體，需自訂序列化者請自行序列化後以字串或Buffer交出)，fileSize須為安全非負整數且等於實際位元組數(伺服器據以寫Content-Length，串流實送不符時以錯誤中止回應並發error事件使前端失敗，不會把不完整檔案當成功；Buffer等可事前具體化者不符則直接回錯誤封包)，fileType須為合法標頭值；欄位缺漏或值非法一律回錯誤封包並發error事件，不會懸置或回500。fileSize為0之空檔以HTTP 200與Content-Length:0回應(不採hapi預設之204，否則瀏覽器下載管理器會將下載標記為取消)。下載回應帶Content-Encoding:identity而不壓縮，使Content-Length得以保留供前端計算下載進度。瀏覽器下載管理器路徑(downloadByManager=true)對同一fileId會觸發兩次download事件(第一次僅取檔名並銷毀串流)，每次皆須交出新串流。交出之串流開啟或關閉失敗時，服務照常。每次download事件只採用第一次之pm.resolve或pm.reject，其後以pm.resolve交出之串流不採用並由套件關閉(與採用者為同一串流者除外)。以HEAD請求下載網址者，狀態碼與標頭同GET，不含來源自帶者(如以HTTP回應作為streamRead)。回傳之物件另帶ready屬性：Promise，供等待伺服器就緒而不必以固定毫秒等待。自建伺服器時，於已開始監聽(hapi之start完成)且建構期事件(以error事件通知之埠被占用、暫存資料夾無法建立、選項無效等)皆已派發之後resolve為true；啟動失敗時(失敗已以error事件通知)resolve為false。給予serverHapi時，於路由註冊完成且建構期事件皆已派發之後resolve(路由註冊失敗者為false)，伺服器之啟動仍由外部提供者擁有，不在其等待範圍。ready恆resolve、不reject，亦不影響stop；建構期事件於建構後以1ms計時器派發，故應用端須於建構後同步註冊error監聽器才收得到，而等ready之後再斷言建構期事件之數量不會有競態。回傳之物件另帶stop方法：其回傳promise供等待伺服器真正停止(`await wo.stop()`)，該promise恆resolve，停止失敗以error事件通知而不外拋(外部serverHapi模式見該參數之說明)。**應用端未註冊某事件之監聽器時，該事件之請求會立即以錯誤封包回應並發一則error事件**(不會等待一個不存在的回覆)；upload之上傳管線亦同：未註冊upload監聽器時，切片上傳與check-total-hash、check-slices-hash、merge-slices-push於寫入任何暫存檔之前即以錯誤封包回應，前端upload於第一個請求(check-total-hash)即收到錯誤並依retryUpload重試後失敗，不會先傳完整檔(上傳途中才移除監聽器者，已傳之切片留於暫存資料夾，可續傳)；merge-slices-get對已承接之工作(已儲存結果之重送、同一隊列在途之消費)不受影響。而註冊了監聽器卻未呼叫pm者屬呼叫端自身之疏漏，套件不代為偵測。錯誤回應一律為HTTP 200並以Return-Type:error標頭與錯誤封包表達，唯瀏覽器下載管理器所用之GET下載路由(dwgf)以非2xx狀態碼表達(權限403、參數400、應用端無法提供檔案404、應用端交出之內容不合契約500)，使瀏覽器顯示下載失敗而不把錯誤內容存成檔案。回前端之錯誤訊息不含伺服器路徑與底層細節，細節一律以error事件通知
  * @example
  *
  * import fs from 'fs'
@@ -1405,13 +1549,12 @@ function WConverhpServer(opt = {}) {
     async function checkConn(inp) {
         let m = false
         try {
-            m = verifyConn(inp)
-            if (ispm(m)) {
+            const r = verifyConn(inp)
 
-                //pmTimeout, 驗證為安全檢查而須有時限: 逾時即走下方 catch, 與 reject 同為 permission denied + 一則事件(帳本 R12);
-                //逾時後才落定者不再採用, 其 rejection 由 pmTimeout 內之競速承接而不成為未處理之 rejection; 同步函數執行中無法中斷, 時限對其無效
-                m = await pmTimeout(m, checkTimeoutMs)
-            }
+            //凡不是布林者一律等候, 不看其型別標籤: Promise、其子類別、帶自訂標籤者與 thenable 皆以 async 函數包成原生 Promise(帳本 R12); 布林者為同步之結果, 不等候
+            //pmTimeout, 驗證為安全檢查而須有時限: 逾時即走下方 catch, 與 reject 同為 permission denied + 一則事件(帳本 R12);
+            //逾時後才落定者不再採用, 其 rejection 由 pmTimeout 內之競速承接而不成為未處理之 rejection; 同步函數執行中無法中斷, 時限對其無效
+            m = typeof r === 'boolean' ? r : await pmTimeout((async() => r)(), checkTimeoutMs)
         }
         catch (err) {
 
@@ -1430,13 +1573,54 @@ function WConverhpServer(opt = {}) {
     //procApp, 呼叫應用端事件之唯一出口
     //why 三者合一: procDeal/procUpload/procDownload 原為同一函數之三份複本(procUpload與procDownload逐字相同, 只差事件名),
     //  故任何加諸於「呼叫應用端」之紀律都得寫三遍 —— 而規則寫多遍正是本帳本各條重複出現之形狀
-    //funThen, 僅execute需要對回傳值再加工(補output鍵、刪input), 以參數表達其差異而非另開一份複本
+    //funThen, execute須對回傳值再加工(補output鍵、刪input)、download須附上交出當下讀得之串流, 以參數表達其差異而非另開一份複本
+    //funTake, 僅download給予: 應用端交出之當下(原resolve之前)即以其值呼叫而取得所需(帳本 R40), 每個值只呼叫一次, 其結果供funThen以take(output)取用; 不得拋錯
+    //funDrop, 與funTake一併給予: 應用端再次交出或拒絕後才交出者, 其值依Promise之語意不採用, 以(該值之funTake結果, 採用者之funTake結果; 已拒絕者為null)呼叫而處置其資源(帳本 R40); 不得拋錯
     //無人接聽時由callApp拒絕pmm並回報, 使請求不懸置(見src/callApp.mjs與帳本R12)
-    let procApp = (name, args, funThen) => {
+    let procApp = (name, args, funThen, funTake, funDrop) => {
 
         //pm, pmm
         let pm = genPm()
         let pmm = genPm()
+
+        //take, 交出Promise者於其落定後才得其值, 由funThen取用時才呼叫funTake
+        let taken = new Map()
+        let take = (output) => {
+            if (!taken.has(output)) {
+                taken.set(output, funTake(output))
+            }
+            return taken.get(output)
+        }
+
+        //drop, 處置未採用之值; 採用者或未採用者為Promise時, 其值於落定後才得, 故皆等候之
+        let drop = async(output) => {
+            let used = await pmm.then(take, () => null)
+            let o = output
+            try {
+                o = await output
+            }
+            catch (err) {} //交出拒絕之Promise者沒有值可取, 略過
+            funDrop(take(o), used)
+        }
+
+        if (funTake) {
+            let resolve = pmm.resolve
+            let reject = pmm.reject
+            let bSettle = false
+            pmm.resolve = (output) => {
+                take(output)
+                if (bSettle) {
+                    drop(output)
+                    return
+                }
+                bSettle = true
+                resolve(output)
+            }
+            pmm.reject = (err) => {
+                bSettle = true
+                reject(err)
+            }
+        }
 
         //重新處理回傳結果, 須早於派發以確保拒絕必有處理者
         pmm
@@ -1460,7 +1644,7 @@ function WConverhpServer(opt = {}) {
                     return
                 }
 
-                pm.resolve(isfun(funThen) ? funThen(output) : output)
+                pm.resolve(isfun(funThen) ? funThen(output, take) : output)
             })
             .catch((err) => {
                 pm.reject(err)
@@ -1493,9 +1677,11 @@ function WConverhpServer(opt = {}) {
         return procApp('upload', [input])
     }
 
-    //procDownload
+    //procDownload, resolve { output, streamRead }: 應用端交出之值, 與交出當下讀得之 streamRead(見 takeStreamRead)
     async function procDownload(input) {
-        return procApp('download', [input])
+        return procApp('download', [input], (output, take) => {
+            return { output, streamRead: take(output) }
+        }, takeStreamRead, dropStreamRead)
     }
 
     //路由層之共同部件(第十一輪 G6): 六路由之差異寫在 routeSpec 一張表上(apiType、handler 事件之 api、authorization 來源、錯誤狀態碼、下載欄位順序),
@@ -1597,7 +1783,7 @@ function WConverhpServer(opt = {}) {
         return r
     }
 
-    //readOutput, 三條下載路由對應用端 download 事件回傳值之逐欄處置: 依 spec.fields 之**順序**讀取(attempt, 見帳本 R1)並判定(validDownloadField), 任一欄失敗即銷毀已取得之串流、發一則帶真因之事件、回錯誤封包
+    //readOutput, 三條下載路由對應用端 download 事件回傳值(r 為 procDownload 之結果)之逐欄處置: 依 spec.fields 之**順序**讀取(attempt, 見帳本 R1)並判定(validDownloadField), 任一欄失敗即銷毀已取得之串流、發一則帶真因之事件、回錯誤封包
     //回 { ok: true, v } 或 { ok: false, res }(res 為已組好之錯誤回覆); 應用端拒絕之分流不在此(各路由於呼叫前處理)
     //why 只抽「逐欄之原子」而不抽整段(B 卷 §③-3.4.2④): 三路由之欄位集合、順序、選用性兩兩不同, 順序是契約(api-characterization 鎖住), 由 spec.fields 表達而非函數參數
     //fileSize 之值須經 getErrorMessage 而不可直接進樣板(帳本 R10): 其為應用端交出之任意值, 樣板求值時 toString 可拋錯
@@ -2053,7 +2239,7 @@ function WConverhpServer(opt = {}) {
             //internal, 本路由內部呼叫(worker 與合併佇列)之唯一出口: 其例外為套件內部失敗, 細節只進 error 事件, 回前端之訊息不含細節(帳本 R17)
             //why: 原本例外原樣進入 procCore 之 catch 而成為錯誤封包之內容 —— 暫存資料夾不在時前端收到 `Error: fd[<伺服器絕對路徑>] is not a folder` 且伺服器 0 則事件
             //(實測第十輪 A11/N5); 同套件之 /slc 寫入失敗、S5、check-total-hash 之 path 皆已明載不外送伺服器路徑, 唯此處不守
-            //應用端之拒絕值不經本函數(merge-slices-get 之 funConsume 依設計原樣傳回前端)
+            //應用端之拒絕值(merge-slices-get 之 funConsume 以 wrapAppReject 包裝者)依設計原樣傳回前端, 不發事件
             //drainWorkerDiag, worker(checkTotalHash)不自行寫 console(其輸出不經本實例之 diag, 使用端無從關閉, 且原樣含伺服器路徑與底層錯誤): 診斷以 out.diag 回傳
             //(結構化複製不帶 Error 之自有屬性 code, 故記錄為 { label, err: { message, code }, detail }), 於此經本實例之 diag 輸出並自 out 移除(診斷不回前端; 帳本 R33)
             //重建之 Error 只供 diag.brief(錯誤類別與白名單代碼)與細節使用
@@ -2077,6 +2263,10 @@ function WConverhpServer(opt = {}) {
                     return drainWorkerDiag(await fn())
                 }
                 catch (err) {
+                    if (appRejectSet.has(err)) {
+                        return Promise.reject(err.value)
+                    }
+                    diag(`upload-controller ${stage} error`, diag.brief(err), () => err) //事件訊息為固定文字, 系統錯誤碼(如狀態讀不到之原因)只見於此
                     evEmit('error', `upload-controller mode[${mode}] ${stage} error: ${getErrorMessage(err)}`)
                     return Promise.reject(`${mode} failed`)
                 }
@@ -2163,21 +2353,27 @@ function WConverhpServer(opt = {}) {
                     // console.log(mode, 'queueId', queueId)
 
                     //mmg.get, 狀態判定與消費(呼叫應用端upload事件)皆於managerMergeSlices內依其檔頭狀態表處理, 此處只提供消費函數與記錄函數並組回應;
-                    //首次消費之結果會落地, 同一queueId之重送(回應遺失、逾時)直接回儲存之結果而不再呼叫應用端; 應用端拒絕值由mmg.get原樣向外拋, 經procCore之catch成為error封包送回前端(依重試原則由前端重送)
-                    let r = await mmg.get(queueId, pathUploadTemp, {
+                    //首次消費之結果會落地, 同一queueId之重送(回應遺失、逾時)直接回儲存之結果而不再呼叫應用端; 應用端拒絕值由mmg.get原樣向外拋, 經internal解包後成為error封包送回前端(依重試原則由前端重送);
+                    //狀態讀不到者(帳本 R39)亦由mmg.get拋出, 於internal發一則事件並回固定訊息, 同樣由前端重送
+                    let r = await internal('get merge task', () => mmg.get(queueId, pathUploadTemp, {
                         funConsume: async(fp) => {
-                            return await procUpload(withToken({
-                                from: 'merge-slices-get',
-                                filename,
-                                filenameSafe,
-                                path: fp, //fp使用path.resolve為絕對路徑
-                            }, ctx.token))
+                            try {
+                                return await procUpload(withToken({
+                                    from: 'merge-slices-get',
+                                    filename,
+                                    filenameSafe,
+                                    path: fp, //fp使用path.resolve為絕對路徑
+                                }, ctx.token))
+                            }
+                            catch (err) {
+                                throw wrapAppReject(err)
+                            }
                         },
                         funLog: (msg) => {
                             evEmit('error', msg)
                         },
                         diag, //無效 queueId 等之 console 診斷出口(帳本 R33)
-                    })
+                    }))
 
                     //out, r.path為伺服器絕對路徑, 不回傳前端; state為'success'時msg為應用端之結果(首次消費或儲存之結果), 'error'時為不含伺服器路徑與底層細節之訊息
                     out = {
