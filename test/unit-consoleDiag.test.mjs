@@ -105,8 +105,8 @@ describe('unit-consoleDiag', function() {
                 fs.rmSync(target, { force: true })
             }
             assert.strict.deepEqual(cp.recs.length, 0, textOf(cp.recs))
-            //暫存夾掃描時整檔亦被逐檔讀大小(同一路徑再失敗一次), 故兩則: 整檔大小 1 + 逐檔大小 1
-            assert.strict.deepEqual(r.diag.map((v) => v.label).sort(), ['check each file size: statSync error', 'check total file size: statSync error'], JSON.stringify(r))
+            //恰一則: 暫存夾掃描先比檔名, 整檔本身不是切片檔而不再讀其大小, 同一路徑不重複失敗
+            assert.strict.deepEqual(r.diag.map((v) => v.label), ['check total file size: statSync error'], JSON.stringify(r))
             let a = r.diag.find((v) => v.label === 'check total file size: statSync error')
             assert.strict.deepEqual(a.err.code, 'EPERM')
             assert.strict.deepEqual(a.err.message.includes('EPERM'), true)

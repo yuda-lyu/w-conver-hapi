@@ -1,17 +1,24 @@
 import assert from 'assert'
 import u8arr2obj from 'wsemi/src/u8arr2obj.mjs'
 import obj2u8arr from 'wsemi/src/obj2u8arr.mjs'
-import probeReadable from '../src/probeReadable.mjs'
 import encodeStrict from '../src/encodeStrict.mjs'
 
 
+//probe, 以 encodeStrict 之結果取得值之可讀與否: 不可讀者回原因, 可讀者回空字串; 值置於鍵值, 使原始值亦可受檢
+let probe = (v) => {
+    let r = encodeStrict({ v })
+    let h = 'unreadable value: '
+    return r.state === 'error' && r.msg.startsWith(h) ? r.msg.slice(h.length) : ''
+}
+
+
 /**
- * unit: 不可讀值之探針(帳本 R32: probeReadable、encodeStrict)
+ * unit: 序列化前對不可讀值之判定(帳本 R32: encodeStrict, 以 wsemi 之 chkReadable 深探)
  *
  * 規格(帳本 R32 之條文, 每條斷言於註解標明對應條):
  *   S1 不可讀 = 讀其型別標籤(Object.prototype.toString.call)即拋錯者 —— 已撤銷之 Proxy、拋錯之 Symbol.toStringTag getter、get 陷阱拋錯之 Proxy;
- *      深探另含鍵集合讀取(ownKeys 與 getOwnPropertyDescriptor 陷阱)拋錯者。回傳空字串為可讀, 非空字串為原因(恆非空)
- *   S2 淺探只觸碰值本身之型別標籤; 深探走訪資料屬性與陣列元素能到達之全部物件
+ *      另含鍵集合讀取(ownKeys 與 getOwnPropertyDescriptor 陷阱)拋錯者。原因為固定文字(恆非空), 不含拋出之訊息
+ *   S2 走訪資料屬性與陣列元素能到達之全部物件, 不限元素數
  *   S3 探針無副作用: 不呼叫 accessor、toJSON、方法(其呼叫次數由序列化器掌握, 帳本 R7 之 #34b: toJSON 只執行一次)
  *      L4 已知限制: accessor 或 toJSON「回傳」之不可讀值不在探針範圍(探針不呼叫之)
  *   S4 不展開: 二進位內容(ArrayBuffer 與其視圖)、函數值、序列化器不會走到其子圖者(有 toJSON 者、Error、DOMException; 否則為假陽性); 循環與共享參照不重複走訪、不視為不可讀;
@@ -19,7 +26,7 @@ import encodeStrict from '../src/encodeStrict.mjs'
  *   S5 只壞 has 陷阱之 Proxy 不屬不可讀(wsemi 之判斷函數與 JSON 序列化皆不依賴 in 運算子)
  *   S6 encodeStrict: 先探針再以 obj2u8arr 之嚴格模式序列化; 不可讀者回 state 為 error 且 msg 以 'unreadable value:' 起首; 其餘依 obj2u8arr 嚴格模式原樣
  */
-describe('unit-probeReadable', function() {
+describe('unit-encodeStrict', function() {
 
     //shapes, 不可讀之形狀工廠(每次新建)
     let unreadable = {
@@ -51,8 +58,7 @@ describe('unit-probeReadable', function() {
 
     it('S1 原始值恆可讀', function() {
         for (let v of [null, undefined, 0, 1.5, NaN, '', 'abc', true, false, Symbol('s'), 10n]) {
-            assert.strict.deepEqual(probeReadable(v), '', String(typeof v))
-            assert.strict.deepEqual(probeReadable(v, { deep: false }), '', String(typeof v))
+            assert.strict.deepEqual(probe(v), '', String(typeof v))
         }
     })
 
@@ -64,55 +70,44 @@ describe('unit-probeReadable', function() {
         }
         let vs = [{}, { a: 1, b: { c: [1, 2, { d: 3 }] } }, [], [1, 'a', null], new Date(), new Map([[1, 2]]), new Set([1]), new K(), Object.create(null), Buffer.from('abc'), new Uint8Array(4), new ArrayBuffer(4), () => 1, async function() {}]
         for (let v of vs) {
-            assert.strict.deepEqual(probeReadable(v), '')
-            assert.strict.deepEqual(probeReadable(v, { deep: false }), '')
+            assert.strict.deepEqual(probe(v), '')
         }
     })
 
-    it('S1 不可讀形狀: 淺探與深探皆回非空原因字串', function() {
+    it('S1 不可讀形狀: 皆回固定之原因, 不含拋出之訊息', function() {
         for (let [k, f] of Object.entries(unreadable)) {
-            let a = probeReadable(f())
-            let b = probeReadable(f(), { deep: false })
-            assert.strict.deepEqual(typeof a === 'string' && a.length > 0, true, `${k} 深探: ${JSON.stringify(a)}`)
-            assert.strict.deepEqual(typeof b === 'string' && b.length > 0, true, `${k} 淺探: ${JSON.stringify(b)}`)
+            assert.strict.deepEqual(probe(f()), 'tag is unreadable', k)
         }
     })
 
-    it('S1 原因恆非空: 即使拋出之值不是 Error(取不到訊息者為 unreadable value)', function() {
+    it('S1 原因恆非空: 即使拋出之值不是 Error', function() {
         let p = new Proxy({}, {
             get() {
                 throw undefined // eslint-disable-line no-throw-literal
             },
         })
-        let c = probeReadable(p)
-        assert.strict.deepEqual(c, 'unreadable value', JSON.stringify(c))
+        assert.strict.deepEqual(probe(p), 'tag is unreadable')
     })
 
-    it('S1 原因含拋出之訊息(供事件診斷)', function() {
-        assert.strict.deepEqual(probeReadable(unreadable['拋錯之 Symbol.toStringTag']()).includes('tag boom'), true)
-        assert.strict.deepEqual(probeReadable(unreadable['get 陷阱拋錯之 Proxy']()).includes('get boom'), true)
-    })
-
-    it('S2 鍵集合讀取拋錯(ownKeys 陷阱): 深探為不可讀, 淺探只觸碰型別標籤故為可讀', function() {
+    it('S2 鍵集合讀取拋錯(ownKeys 陷阱): 不可讀', function() {
         let mk = () => new Proxy({ a: 1 }, {
             ownKeys() {
                 throw new Error('ownKeys boom')
             },
         })
-        assert.strict.deepEqual(probeReadable(mk()).includes('ownKeys boom'), true)
-        assert.strict.deepEqual(probeReadable(mk(), { deep: false }), '')
+        assert.strict.deepEqual(probe(mk()), 'keys are unreadable')
     })
 
-    it('S2 getOwnPropertyDescriptor 陷阱拋錯: 深探為不可讀', function() {
+    it('S2 getOwnPropertyDescriptor 陷阱拋錯: 不可讀', function() {
         let p = new Proxy({ a: 1 }, {
             getOwnPropertyDescriptor() {
                 throw new Error('gopd boom')
             },
         })
-        assert.strict.deepEqual(probeReadable(p).includes('gopd boom'), true)
+        assert.strict.deepEqual(probe(p) !== '', true)
     })
 
-    it('S2 深探走訪: 物件屬性、陣列元素、深層、多分支之一; 淺探不走訪(巢狀不可讀者淺探為可讀)', function() {
+    it('S2 走訪: 物件屬性、陣列元素、深層、多分支之一', function() {
         for (let [k, f] of Object.entries(unreadable)) {
             let places = {
                 物件屬性: () => ({ x: 1, n: f() }),
@@ -121,10 +116,18 @@ describe('unit-probeReadable', function() {
                 多分支之末: () => ({ a: { b: 1 }, c: [{ d: 2 }], e: { f: { g: f() } } }),
             }
             for (let [pk, pf] of Object.entries(places)) {
-                assert.strict.deepEqual(probeReadable(pf()) !== '', true, `${k} @ ${pk} 深探須為不可讀`)
-                assert.strict.deepEqual(probeReadable(pf(), { deep: false }), '', `${k} @ ${pk} 淺探不走訪須為可讀`)
+                assert.strict.deepEqual(probe(pf()) !== '', true, `${k} @ ${pk} 須為不可讀`)
             }
         }
+    })
+
+    it('S2 不限元素數: 陣列逾 100 萬個元素者照常送出, 其末之不可讀者亦被找到', function() {
+        let n = 1000001
+        let a = new Array(n).fill(0)
+        let r = encodeStrict({ v: a })
+        assert.strict.deepEqual([r.state, r.msg.length > n * 2], ['success', true])
+        a[n - 1] = unreadable['已撤銷之 Proxy']()
+        assert.strict.deepEqual(probe(a), 'tag is unreadable')
     })
 
     it('S2 深層(1000 層)中之不可讀者亦被找到; 10 萬層之鏈結不致堆疊溢位', function() {
@@ -133,16 +136,16 @@ describe('unit-probeReadable', function() {
         for (let i = 0; i < 1000; i++) {
             o = { n: o }
         }
-        assert.strict.deepEqual(probeReadable(o) !== '', true)
+        assert.strict.deepEqual(probe(o) !== '', true)
 
         let l = { n: null }
         for (let i = 0; i < 100000; i++) {
             l = { n: l }
         }
-        assert.strict.deepEqual(probeReadable(l), '')
+        assert.strict.deepEqual(probe(l), '')
     })
 
-    it('S3 無副作用: 不呼叫 accessor 與方法(物件屬性、巢狀物件、類別原型上之 getter 與方法)', function() {
+    it('S3 判定無副作用: 自有 accessor 只由序列化器各呼叫一次, 方法與類別原型上之 getter 皆不呼叫', function() {
         let n = { getter: 0, method: 0, nestedGetter: 0, protoGetter: 0, protoMethod: 0 }
         class K {
             get pg() {
@@ -173,11 +176,11 @@ describe('unit-probeReadable', function() {
             },
             k,
         }
-        assert.strict.deepEqual(probeReadable(o), '')
-        assert.strict.deepEqual(n, { getter: 0, method: 0, nestedGetter: 0, protoGetter: 0, protoMethod: 0 })
+        assert.strict.deepEqual(probe(o), '')
+        assert.strict.deepEqual(n, { getter: 1, method: 0, nestedGetter: 1, protoGetter: 0, protoMethod: 0 })
     })
 
-    it('S3 不呼叫 toJSON(帳本 R7 之 #34b): 有 toJSON 者本身被觸碰、其子圖不展開', function() {
+    it('S3 判定不呼叫 toJSON(帳本 R7 之 #34b): 有 toJSON 者本身被觸碰、其子圖不展開; 兩處所在各只由序列化器呼叫一次', function() {
         let n = 0
         let o = {
             toJSON() {
@@ -186,22 +189,22 @@ describe('unit-probeReadable', function() {
             },
             inner: { a: 1 },
         }
-        assert.strict.deepEqual(probeReadable({ top: o, arr: [o] }), '')
-        assert.strict.deepEqual(n, 0)
+        assert.strict.deepEqual(probe({ top: o, arr: [o] }), '')
+        assert.strict.deepEqual(n, 2)
         //有 toJSON 者自身仍被觸碰: 其型別標籤不可讀者為不可讀
         let bad = unreadable['拋錯之 Symbol.toStringTag']()
         bad.toJSON = () => 1
-        assert.strict.deepEqual(probeReadable({ x: bad }) !== '', true)
+        assert.strict.deepEqual(probe({ x: bad }) !== '', true)
     })
 
     it('L4 已知限制: accessor 或 toJSON「回傳」之不可讀值不在探針範圍(探針不呼叫之, 其呼叫次數由序列化器掌握; 帳本 R32 之 L4)', function() {
         let bad = unreadable['拋錯之 Symbol.toStringTag']
-        assert.strict.deepEqual(probeReadable({
+        assert.strict.deepEqual(probe({
             get g() {
                 return bad()
             }
         }), '')
-        assert.strict.deepEqual(probeReadable({
+        assert.strict.deepEqual(probe({
             toJSON() {
                 return { n: bad() }
             }
@@ -247,11 +250,11 @@ describe('unit-probeReadable', function() {
             }),
         }
         for (let [k, f] of Object.entries(vs)) {
-            assert.strict.deepEqual(probeReadable(f()), '', k)
-            assert.strict.deepEqual(probeReadable({ nest: [f()] }), '', `巢狀: ${k}`)
+            assert.strict.deepEqual(probe(f()), '', k)
+            assert.strict.deepEqual(probe({ nest: [f()] }), '', `巢狀: ${k}`)
         }
         //對照: toJSON 為不可呼叫之資料屬性者, 序列化器不採用而走其鍵, 故其子圖須展開(不可讀者為不可讀)
-        assert.strict.deepEqual(probeReadable({ toJSON: 1, bad: bad() }) !== '', true)
+        assert.strict.deepEqual(probe({ toJSON: 1, bad: bad() }) !== '', true)
         //對照: 原型鏈上更近者不可呼叫即遮蔽更遠之 toJSON(同 JSON 之取法)
         let o = Object.create({
             toJSON() {
@@ -260,7 +263,7 @@ describe('unit-probeReadable', function() {
         })
         Object.defineProperty(o, 'toJSON', { value: 1, enumerable: false })
         o.bad = bad()
-        assert.strict.deepEqual(probeReadable(o) !== '', true)
+        assert.strict.deepEqual(probe(o) !== '', true)
     })
 
     it('S4 可讀之值: encodeStrict 與 obj2u8arr 嚴格模式逐位元組相同(契約 5: 可讀者行為不變)', function() {
@@ -323,8 +326,8 @@ describe('unit-probeReadable', function() {
         let t0 = Date.now()
         try {
             let big = new Uint8Array(20 * 1000 * 1000)
-            assert.strict.deepEqual(probeReadable(big), '')
-            assert.strict.deepEqual(probeReadable({ b: Buffer.alloc(1000 * 1000), a: new ArrayBuffer(1000 * 1000), d: new DataView(new ArrayBuffer(8)), u16: new Uint16Array(1000) }), '')
+            assert.strict.deepEqual(probe(big), '')
+            assert.strict.deepEqual(probe({ b: Buffer.alloc(1000 * 1000), a: new ArrayBuffer(1000 * 1000), d: new DataView(new ArrayBuffer(8)), u16: new Uint16Array(1000) }), '')
         }
         finally {
             Reflect.ownKeys = ownKeys
@@ -337,19 +340,19 @@ describe('unit-probeReadable', function() {
     it('S4 函數值不展開: 函數之自有屬性中之不可讀者不計', function() {
         let f = function() {}
         f.bad = unreadable['已撤銷之 Proxy']()
-        assert.strict.deepEqual(probeReadable({ f }), '')
+        assert.strict.deepEqual(probe({ f }), '')
     })
 
     it('S4 循環與共享參照: 不視為不可讀, 且循環中之不可讀者仍被找到', function() {
         let o = { a: 1 }
         o.self = o
-        assert.strict.deepEqual(probeReadable(o), '')
+        assert.strict.deepEqual(probe(o), '')
         let shared = { s: 1 }
-        assert.strict.deepEqual(probeReadable({ x: shared, y: shared, z: [shared, shared] }), '')
+        assert.strict.deepEqual(probe({ x: shared, y: shared, z: [shared, shared] }), '')
         let c = { a: 1 }
         c.self = c
         c.bad = unreadable['拋錯之 Symbol.toStringTag']()
-        assert.strict.deepEqual(probeReadable(c) !== '', true)
+        assert.strict.deepEqual(probe(c) !== '', true)
     })
 
     it('S5 只壞 has 陷阱之 Proxy 為可讀(定義鎖: 探針不讀 has)', function() {
@@ -358,8 +361,8 @@ describe('unit-probeReadable', function() {
                 throw new Error('has boom')
             },
         })
-        assert.strict.deepEqual(probeReadable(p), '')
-        assert.strict.deepEqual(probeReadable({ n: p }), '')
+        assert.strict.deepEqual(probe(p), '')
+        assert.strict.deepEqual(probe({ n: p }), '')
         assert.strict.deepEqual(JSON.stringify(p), '{"a":1}') //對照: JSON 序列化亦不讀 has
     })
 

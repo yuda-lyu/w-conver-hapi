@@ -773,16 +773,27 @@ describe('api-clientAbort', function() {
             let rec = genRec()
             let ac = new AbortController()
             rec.signal = ac.signal
-            let wo = mkClient(rec, { port: portBigSlice, opt: { sizeSlice: sizeSliceBig } })
-            let buf = uniq(sizeSliceBig * 2 + 10)
-            let h = await hashOf(buf)
-            st.onHandler = (d) => {
-                if (d.api === 'apiUploadSlice' && !ac.signal.aborted) {
-                    rec.abort(ac)
+            let h = ''
+            let keep = 1024 * 1024 //伺服端至多收到 1MB(含此前之控制請求), 首片 16MB: 本體未收完由中繼保證, 不靠傳送與中止之先後
+            let relay = await mkCutRelay(portBigSlice, keep)
+            let r = null
+            try {
+                let wo = mkClient(rec, { port: relay.port, opt: { sizeSlice: sizeSliceBig, timeout: 60000 } }) //時限遠大於本案所需, 逾時者不得先於中止
+                let buf = uniq(sizeSliceBig * 2 + 10)
+                h = await hashOf(buf)
+                st.onHandler = (d) => {
+                    if (d.api === 'apiUploadSlice' && !ac.signal.aborted) {
+                        rec.abort(ac)
+                    }
                 }
+                r = await settle(wo.upload('big.bin', buf, null, { signal: ac.signal }))
+                await waitFor(() => st.errs.length >= 1 && fs.readdirSync(fdUpBig).filter((n) => n.startsWith(`${h}_`) || n.startsWith('slc-')).length === 0) //等伺服端發出中斷事件且不完整切片已刪(事件/條件, 不以固定毫秒)
+                assert.strict.deepEqual(relay.nForward <= keep, true, `${relay.nForward}`) //情境前提: 本體確未全數到達伺服端
+                assert.strict.deepEqual(relay.nClosed >= 1, true) //前端因中止而關閉連線
             }
-            let r = await settle(wo.upload('big.bin', buf, null, { signal: ac.signal }))
-            await waitFor(() => st.errs.length >= 1 && fs.readdirSync(fdUpBig).filter((n) => n.startsWith(`${h}_`)).length === 0) //等伺服端發出中斷事件且不完整切片已刪(事件/條件, 不以固定毫秒)
+            finally {
+                await relay.stop()
+            }
             assert.strict.deepEqual(r.ok, false)
             assert.strict.equal(r.e, ac.signal.reason)
             assert.strict.deepEqual(rec.events.length, 0)

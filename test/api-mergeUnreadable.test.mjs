@@ -198,6 +198,28 @@ describe('api-mergeUnreadable', function() {
         })
     }
 
+    it('merge-slices-get 時失敗標記之內容讀不到: 不終結(可重試之錯誤封包), 每次查詢恰一則事件; 恢復後得失敗態與其原因', async function() {
+        let t = await mkTask(['error'])
+        fs.writeFileSync(`${t.fp}.error`, 'reason of merge')
+        let before = snap(fd, t.h)
+        inj = (n, fp) => (n === 'readFileSync' && fp === `${t.fp}.error` ? 'EBUSY' : '')
+        for (let i = 0; i < 2; i++) {
+            errs = []
+            logs = []
+            let r = await ask('merge-slices-get', t)
+            assert.deepEqual(r, { status: 200, type: 'error', body: { error: 'merge-slices-get failed' } }, '不標示 retryable: false, 前端才會再查')
+            assert.deepEqual(errs, [`upload-controller mode[merge-slices-get] get merge task error: ${msg}`])
+            assert.deepEqual(logs, [['upload-controller get merge task error', { errType: 'Error', errCode: 'EBUSY' }]])
+        }
+        assert.deepEqual([hits.length, snap(fd, t.h), ups.length], [2, before, 0])
+
+        inj = null
+        errs = []
+        let r = await ask('merge-slices-get', t)
+        assert.deepEqual([r.type, r.body.success.state, r.body.success.msg], ['success', 'error', 'merge slices failed'])
+        assert.deepEqual([errs.length, errs[0].includes('reason of merge')], [1, true], JSON.stringify(errs))
+    })
+
     it('查詢之隊列結果檔名過長(ENAMETOOLONG): 為不存在, 得終結之回答(前端不再輪詢)而非可重送之失敗', async function() {
         let t = await mkTask([])
         inj = (n, fp) => (n === 'lstatSync' && path.basename(fp).startsWith(`${t.h}.q`) ? 'ENAMETOOLONG' : '')

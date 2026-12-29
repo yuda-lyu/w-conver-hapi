@@ -11,7 +11,9 @@ import { pathToFileURL } from 'url'
  * 規格(函式庫對宿主之義務, 對標 Node 核心模組、axios、hapi: 引用即註冊行程層級監聽者為副作用, 宿主之例外由宿主處置):
  *   K1 引用、執行 worker 之後, 宿主 process 之任何事件之監聽數皆與引用前相同
  *   K5 宿主自己之未捕捉例外不被本套件重印(亦不被吞掉: 行程照常以未捕捉例外結束)
- *   K2 不新增字串鍵之全域; 新增之 Symbol 鍵只容許 Node 內建 undici 之全域分派器符號(Node 於載入 http 或 axios 時自行建立, 非本套件註冊, 無監聽、不佔資源)
+ *   K2 不新增字串鍵之全域; 新增之 Symbol 鍵只容許下列二者:
+ *      Node 內建 undici 之全域分派器符號(Node 於載入 http 或 axios 時自行建立, 非本套件註冊, 無監聽、不佔資源)
+ *      伺服器之合併登記(帳本 R18 規則⑤): 同一行程載入本套件兩份者須共用同一份登記, 只有伺服器端得有, 內容為一個空集合, 無監聽
  *   內建原型(Object、Array、Function、String、Promise 等)之自有鍵不變
  *
  * why: worker 產物(src/*.wk.umd.js)與 dist 由 w-package-tools 之 rollupWorkerCore 等樣板產生, 1.1.16 之樣板於產物最外層
@@ -28,14 +30,17 @@ describe('unit-hostSideEffects', function() {
 
     let fdRoot = path.resolve('./test/_tmp/unit-hostSideEffects')
 
-    //targets: [模組, 引用後執行之 worker(無則只引用)]
+    //symMerging, 伺服器之合併登記所用之全域鍵
+    let symMerging = 'Symbol(w-conver-hapi.merging.v1)'
+
+    //targets: [模組, 引用後執行之 worker(無則只引用), 容許新增之全域 Symbol 鍵(未給即無)]
     let targets = [
-        ['src/WConverhpServer.mjs', ''],
+        ['src/WConverhpServer.mjs', '', symMerging],
         ['src/WConverhpClient.mjs', ''],
         ['src/checkTotalHash.wk.umd.js', 'checkTotalHash'],
         ['src/checkSlicesHash.wk.umd.js', 'checkSlicesHash'],
         ['src/mergeSlices.wk.umd.js', 'mergeSlices'],
-        ['dist/w-converhp-server.umd.js', ''], //package.json 之 main
+        ['dist/w-converhp-server.umd.js', '', symMerging], //package.json 之 main
         ['dist/w-converhp-client.umd.js', ''],
     ]
 
@@ -139,7 +144,7 @@ setTimeout(() => {
         fs.rmSync(fdRoot, { recursive: true, force: true })
     })
 
-    targets.forEach(([target, run], i) => {
+    targets.forEach(([target, run, sym], i) => {
 
         it(`${target}${run ? ' (引用並執行 worker 一次)' : ''}: 宿主 process 之監聽數不變、宿主之未捕捉例外不被重印亦不被吞、不新增全域、內建原型不變`, async function() {
             let r = await runChild(target, run, i)
@@ -155,9 +160,9 @@ setTimeout(() => {
             //K5: 宿主之未捕捉例外只由 Node 自己印一次(stderr), 本套件不重印(stdout 0 次)、不吞(行程以未捕捉例外結束, 結束碼 1)
             assert.strict.deepEqual({ stdout: r.markerInStdout, stderr: r.markerInStderr > 0, exitCode: r.exitCode }, { stdout: 0, stderr: true, exitCode: 1 }, r.stderr)
 
-            //K2: 不新增字串鍵之全域; Symbol 鍵只容許 undici 之全域分派器符號
+            //K2: 不新增字串鍵之全域; Symbol 鍵只容許 undici 之全域分派器符號, 伺服器另容許其合併登記
             assert.strict.deepEqual({ addedStr: added(s0.gStr, s2.gStr), removedStr: removed(s0.gStr, s2.gStr) }, { addedStr: [], removedStr: [] })
-            assert.strict.deepEqual(added(s0.gSym, s2.gSym).filter((s) => !isAllowedSym(s)), [])
+            assert.strict.deepEqual(added(s0.gSym, s2.gSym).filter((s) => !isAllowedSym(s) && s !== sym), [])
 
             //內建原型之自有鍵不變
             assert.strict.deepEqual(s2.protos, s0.protos)

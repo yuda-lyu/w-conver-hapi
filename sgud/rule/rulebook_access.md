@@ -24,6 +24,16 @@
 | pathUploadTemp(2026-12-22) | `'./uploadTemp'` | 非空、非只含空白、不含 NUL 之字串(以 wsemi `chkPath(…, { nonBlank: true })` 判定) | 不建立亦不寫入任何資料夾;`/slc` 與 `/ulctr` 全部 mode 於 `admit` 之後一律以固定訊息 `upload is unavailable` 拒絕(`refuseUpload`;未通過權限者仍只得 permission denied);其他功能不受影響;一則事件。原取預設:位置給錯型別時他人上傳之檔案靜默寫到工作目錄下。逐請求不再發事件(同 verifyConn);以 `reply.param` 回覆而標示 `retryable: false`(只由建構參數決定,不涉及權限、應用端、磁碟、網路;主控 2026-12-22 裁示,對照組見 `api-noRetry`) |
 | maxSizeUpload(2026-12-24) | 不限制單檔大小 | 安全正整數(以 `iseint` 判定,同 `rd.int`;十進位之數字字串亦收而轉為數值,`'0x10'` 等前綴寫法為無效) | `/slc` 與 `/ulctr` 全部 mode 一律以 `upload is unavailable` 拒絕(同 `pathUploadTemp` 之 `refuseUpload`);同時把值換成 `Infinity`,因其後仍參與切片總數之換算,`BigInt`、已撤銷之 Proxy 等留著會使建構子拋錯(違反 R11;`api-hostileValueProbe`);其他功能不受影響;一則事件 `invalid maxSizeUpload: must be a positive integer, all upload requests will be rejected`。與 `sizeMsg` 不同處:`sizeMsg` 之預設本身即上限,取預設不失去保護;本選項之預設為不限,取預設即靜默失去保護 |
 
+**前端之連線目標 `opt.url`(2026-12-29;規格〈輸入參數之檢測機制〉之連線目標)**:有給而無效者於建構時**同步拋錯**,固定訊息 `invalid opt.url: must be an http: or https: URL string without a query or fragment`,不含所給之值(網址可帶憑證);未給(undefined、null)者用預設 `http://localhost:8080`。有效者:去除頭尾空白後不含空白與控制字元、不含 `?` 與 `#`,且可剖析為 http 或 https 之字串(`isUsableUrl`);瀏覽器內可為相對網址,以頁面網址為基底。通道與上表不同(拋錯而非事件)之理由:前端沒有建構期事件通道,而給了無效之位址表示設定有誤,不以預設位址代替。讀取該選項即拋錯者同以固定訊息拋出。測試:`api-clientInput`、`api-hostileValueProbe`。
+
+**`opt.url` 不得含帳號或密碼;`opt.apiName` 不得改變主機(2026-12-29,主控裁定)**:
+- 上述檢核通過之網址帶帳號或密碼者,建構時同步拋出 `invalid opt.url: must not contain a username or password`(不含所給之值)。以剖析後之 `username`、`password` 判定,兩者皆為空字串者(如 `http://@host`)等同未帶。
+- 剖析一律經 `parseUrl`(相對網址之基底同請求實際所用者)。基底先去除帳密:相對網址會承襲基底之帳密,而頁面網址自帶帳密者並非 `opt.url` 所帶,照常可用。
+- `opt.url` 與 `opt.apiName` 組成之網址須與 `opt.url` 同協定、主機與埠,且不得帶帳密,否則建構時同步拋出 `invalid opt.apiName: must not change the host of opt.url`。完整網址者 `apiName` 皆位於路徑內而不受影響(66,439 種 `apiName` × 14 種完整網址,0 種改變主機);相對網址為 `/` 者,以 `/` 起首之 `apiName` 不可用。伺服器端以 `/` 起首之 `apiName` 本就不能註冊路由。
+- 盤點:`grep -n "new URL(" src/WConverhpClient.mjs` 須為 2 行,皆在 `parseUrl` 內;`grep -n "hasUserInfo(" src/WConverhpClient.mjs` 須為 3 行(定義 1、`opt.url` 1、組成之網址 1)。
+
+**前端送出之 token 只能含可放入 HTTP 標頭之字元(2026-12-29,主控裁定)**:定位(0x09)、0x20～0x7E、0x80～0xFF。以 Node 與無頭瀏覽器各送出 0x00～0xFF 全部與 7 個較大之字元(置於開頭、中間、結尾)實測:上列字元伺服器端收到相同之值;其餘由 axios 自標頭移除而不報錯,送達者為另一個值。故 `fetchToken`(取 token 之唯一擁有者)對字串以 `isHeaderToken` 判定,不合者為該次嘗試之失敗:`invalid token from opt.getToken: must contain only characters allowed in an HTTP header`,一則事件、照常重試、不送出請求。瀏覽器下載管理器路徑之 token 走網址,用同一規則,使同一 token 於各路徑之結果一致(該路徑為入口失敗,不重試,R13 #4b)。結尾之空白與定位於傳輸時去除,屬 HTTP 之規則,不拒絕。測試:`api-clientInput`(不可用者 14 種;可用者 224 個字元逐一送出並比對伺服器端所收到者)。
+
 **未設定驗證之提示(2026-12-24;規格〈服務端之檢測原則〉D4)**:`verifyConn` 為 undefined 或 null(含鍵名誤拼,如 `verifyconn`)時放行行為不變,建構時經診斷出口 `diag`(R33)以 `warn` 恰提示一次 `[w-conver-hapi] no verification is set, anyone who can connect can use this service; set opt.verifyConn to require it`,安全摘要 `{ fn: 'w-conver-hapi', reason: 'noVerifyConn' }`;有 `opt.funLog` 者只交它。不發 error 事件、不受 `opt.debug` 影響;有給函數者 0 則(刻意公開者給 `() => true`);有給而非函數者只走本條之 error 事件,不另提示。測試:`api-optionsNotice`。
 
 **`opt` 為類別實例或帶繼承屬性者之刻意偏離(2026-12-24)**:wsemi 之 `getOptReader` 與規格〈輸入參數之檢測機制〉V4 只認一般物件之自有屬性(非一般物件整份視為 `{}`)。照做則類別實例內之 `verifyConn` 變成未給而**全部放行**,與本條之方向相反;故一律先以 `get(opt, '<鍵>')` 取值(含繼承),再組成一般物件交給讀取器。本條各選項之存取器拋錯者仍使建構子拋出(不得因讀取失敗而變成未給);執行參數類選項之存取器拋錯者視為無效而取預設(R4)。
@@ -120,7 +130,7 @@ npx mocha --no-parallel test/unit-ruleSites.test.mjs --grep R29 --timeout 60000
 5. **控制類路由之本體上限為固定值與 `opt.sizeMsg` 之小者**:`/ulctr` 16MB、`/dwgfn` 與 `/dw` 64KB。`/ulctr` 最大之本體為切片雜湊清單,每片約 36 位元組,16MB 約可容 46 萬片,以預設 `sizeSlice` 計約 450GB 之檔案;更大者須前後端一併加大 `sizeSlice`。
 6. **不解壓**:控制類路由之 `Content-Encoding` 有給而非 `identity` 者為無效封包。本套件之前端從不壓縮請求本體。
 7. **由套件自行解析後,接受之範圍不得比 hapi 寬鬆**(見下方結果表);名為 `__proto__` 之鍵(含以跳脫表達者、任一層)一律拒絕,與 hapi 所用之 `@hapi/bourne` 相同。以原文比對而非 `JSON.parse` 之 reviver:後者對每一鍵呼叫一次,較大之切片雜湊清單實測慢約 10 倍且記憶體倍增。
-8. **無效封包之原因為固定詞彙**(`readControl` 只轉出五種字串),不轉出引擎之訊息:後者帶本體片段。
+8. **無效封包之原因為固定詞彙**(`readControl` 只轉出六種字串;2026-12-29 加入 `body is not valid UTF-8`:本體一律嚴格解碼,不以替代字元續行;BOM 不去除,帶者非 JSON,與 `/main` 一致),不轉出引擎之訊息:後者帶本體片段。
 9. **本體之大小上限亦於 `admit` 之後才判定**(2026-12-24;規格〈服務端之檢測原則〉D3)。hapi 之 `payload.maxBytes` 只憑標頭即於 handler 之前收下並丟棄超限本體再回 413,未通過驗證者亦然;故五條 POST 路由一律給 `Number.MAX_SAFE_INTEGER`(hapi 不收 `Infinity`),改由本套件判定。給 `serverHapi` 時,此 413 為一般回應而不是 hapi 之 Boom:宿主於 `onPreResponse` 以 `isBoom` 統一改寫錯誤者不會收到,須改看狀態碼。
    - 未通過驗證 → 立即回 `permission denied`,不收本體(不論大小與 `Content-Type`)。
    - `Content-Length` 大於 `Number.MAX_SAFE_INTEGER` → 於驗證之前即回 413 並關閉連線,不收本體(路由層之 `extOver`,`onPreAuth`);hapi 不收更大之 `maxBytes`,不攔截者由 hapi 收下本體後才回 413。路由之擴充一律於路由層設定,不得於外部伺服器以 `server.ext` 註冊(會套到其其他路由;自建伺服器另見第 12 點);外部伺服器以 `routes.ext.onPreAuth` 設定者須併入而排在前面,因 hapi 以路由層者整組取代。宿主自己以 `server.ext` 註冊者由 hapi 合併,不受影響。
@@ -193,6 +203,7 @@ npx mocha test/api-verifyBeforeBody.test.mjs                                    
 | 空本體、`null`、陣列、數字、字串、布林 | 進入路由,回參數錯誤(不可重試),0 則 | 無效封包 + 一則 |
 | `{}` | 參數錯誤(不可重試),0 則 | 同改前 |
 | 截斷之 JSON、BOM 起首、含 `__proto__` 鍵 | 無效封包 + 一則 | 無效封包 + 一則 |
+| 含無效 UTF-8 位元組之本體(2026-12-29) | 以替代字元續行 | 無效封包 + 一則 |
 
 「無效封包」皆為 HTTP 200 + `Return-Type: error` + `invalid request packet`(不標示 retryable)。改後之無效封包於驗證通過後才判定,故先發一則 `handler` 事件(改前於 handler 之前即被 hapi 拒絕者為 0 則),與 `/main` 相同。
 
@@ -201,5 +212,32 @@ npx mocha test/api-verifyBeforeBody.test.mjs                                    
 **使用端須知**:`verifyConn` 所收之 `req.payload` 於各 POST 路由皆為未讀取之串流(控制類三路由原為已解析之物件),判定須以標頭與 query 為之,不可讀取本體。
 
 **測試對照**:`api-overLimit`(五條 POST 路由之超限:本體未送完即得 `permission denied`、停住者於時限後得 413、丟棄期間斷線、不留暫存檔;攔截 60 秒計時器而不真的等待,R30;另含 `Content-Type` 之寫法 × 帶與不帶 `Content-Length`、過大之宣告值、不合格式之 `Cookie`、外部伺服器之 `routes.payload` 與 `routes.ext`、`server.rules` 之現況、413 不為 Boom)、`api-missRoute`(未命中與不合法之路徑 × 四種本體 × 三種 CORS 設定,以設定相同之純 hapi 伺服器為對照;伺服器端收到之位元組數;預檢、`HEAD`、靜態檔不變)、`api-replyFixedMessage`(收取時未預期之例外:不掛 `unhandledRejection` 監聽之子行程 × 五條 POST 路由)、`api-maxNodes`、`api-maxSizeUpload`、`api-verifyBeforeBody`(六路由 × 兩種建立方式 × 五種本體;限制記憶體之子行程)、`api-controlBody`(上限邊界與結果表逐格)、`api-abortDuringAdmit`(等待驗證期間與收取途中中斷、路由之本體設定)、`api-payloadParseFail`、`api-mainMaxBytes`、`unit-ruleSites` 之 R38(站點與位置鎖)。
+
+---
+
+### R41 靜態檔之路由不提供上傳暫存夾(2026-12-29)
+
+**狀態:2026-12-29 新立並套用,站點 1,缺口 0**
+
+**規則**
+1. 自建伺服器之靜態檔路由一律不提供 `pathUploadTemp` 本身與其內任何項目,回應(狀態碼、本體、標頭)與檔案不存在者相同。
+2. `pathStaticFiles` 等於或包含 `pathUploadTemp` 者不拒絕建構、不發事件,只是取不到;其他靜態檔照常。
+3. 判定由 `isInUploadTemp` 單一擁有,掛於路由之前置處理 `preStatic`,先於 inert:以請求所指項目與暫存夾兩者之**實際位置**(wsemi `fsRealPath`)經 `isPathInside`(`includeSelf`)比較,不只比網址或路徑之字串;取不到實際位置者(項目不存在等)改以路徑與檔案識別判定。例外:兩夾於建構時判定為互不包含(`bApart`),且該項目往上至靜態夾之各層皆不是連結、位於同一磁碟區者(`isPlainPath`),實際位置必在暫存夾之外,直接判為在外而不取實際位置。
+4. 無從判定者(判定時拋錯)視為在內。
+5. 資料夾之網址(根網址或以 `/` 結尾)由 inert 改送其索引頁,故該索引頁一併判定。
+6. 上傳功能停用(`pathUploadTemp` 給了而無效,R26)者沒有暫存夾,不判定。
+7. 日後另增靜態路由者,須掛同一個 `preStatic`。外部 `serverHapi` 之靜態檔由宿主自行註冊,不經本套件,宿主須自行避免公開該夾。
+
+**why**:暫存夾為本套件之內部資料(上傳之內容與應用端之結果),不是供瀏覽之靜態檔;靜態檔案不經 `verifyConn`。要交給前端者一律走 `download` 事件。
+
+**盤點指令**
+```bash
+grep -nE "^[^/]*(directory|file): \{|h\.file\(|Inert" src/WConverhpServer.mjs     # directory 1 處(靜態路由); Inert 之匯入與註冊各 1
+grep -n "preStatic\|isInUploadTemp" src/WConverhpServer.mjs                      # preStatic: 定義 1、掛上 1; isInUploadTemp: 定義 1、使用 1
+```
+
+**代價**:兩夾互不包含者每次請求只多取各層之狀態,單次請求約多 0.1 毫秒(3,000 次之中位數 1.16～1.25 → 1.32～1.33 毫秒,本機量測);靜態夾包含暫存夾者每次多取二次實際位置,約多 0.7 毫秒(1.08～1.13 → 1.80～1.87 毫秒)。只比較建構時之位置:執行中把兩夾之一改為指向他處者,須重新啟動。
+
+**機械化保護**:`test/api-staticUploadTemp.test.mjs`(兩夾之關係:暫存夾在靜態夾之內、相同、靜態夾在暫存夾之內、互不相干,及同一夾之實際位置寫法不同者;經連結、索引頁;狀態或實際位置取不到、判定時拋錯者;網址之各種等價寫法 × 與不存在者逐項比對;對照:其他靜態檔照常)、`test/unit-ruleSites.test.mjs` 之 R41(恰一條靜態路由且掛前置處理、以實際位置判定、拋錯者視為在內)。
 
 ---

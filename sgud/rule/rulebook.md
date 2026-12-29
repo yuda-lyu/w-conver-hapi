@@ -20,9 +20,9 @@
 | `rulebook_input.md` | 應用端可控值之讀取、標頭值域、codec 嚴格模式、數值選項、回呼補預設、結構化字串、不可信之外來值 | R1～R4、R4b、R4c、R9、R15、R19 |
 | `rulebook_event.md` | 同一次失敗一則 error、形狀錯誤之封包、取因表達式、事件於呼叫端堆疊上派發 | R5、R6、R10、R11 |
 | `rulebook_diag.md` | console 輸出、回前端之訊息不含底層細節、不可讀值之探針、診斷輸出經單一出口 | R16、R17、R32、R33 |
-| `rulebook_lifecycle.md` | 須有接聽者、請求之終結不取決於應用端(含分界線與第十二輪延伸)、應用端回呼之保護、ctx 之出口與中止競速 | R12、〈本條之分界線〉、R13、R27 |
+| `rulebook_lifecycle.md` | 須有接聽者、請求之終結不取決於應用端(含分界線與第十二輪延伸)、應用端回呼之保護、ctx 之出口與中止競速、停止伺服器時之背景工作 | R12、〈本條之分界線〉、R13、R27、R42 |
 | `rulebook_file.md` | 宣告長度、完成標記、路徑是否位於資料夾內、函數型值與下載串流、暫存名與改名重試、讀不到狀態、串流失敗時服務照常 | R7、R18、R35～R37、R39、R40 |
-| `rulebook_access.md` | 曝露與存取控制選項之收緊、一次嘗試之結局、驗證通過前不讀入請求本體 | R26、R29、R38 |
+| `rulebook_access.md` | 曝露與存取控制選項之收緊、一次嘗試之結局、驗證通過前不讀入請求本體、靜態檔之路由不提供上傳暫存夾 | R26、R29、R38、R41 |
 | `rulebook_module.md` | 盤點涵蓋實際執行之產物、獨立成檔之理由、單一匯出、檔名、匯出面最小化、列舉函數之層數 | R14、R20～R23、R34 |
 | `rulebook_test.md` | 以軸列舉之測試、測試用埠、test/ 之配置、pathUploadTemp、計時器之同步點、瀏覽器經 w-playwright、e2e 落地映射 | R8、R24、R25、R28、R30、R31、〈e2e 落地映射〉、〈服務與 port〉、〈契約映射〉、〈改動範圍 → e2e 檔〉、〈專案特有機制〉、〈已知缺口 / 待辦〉 |
 | `rulebook_breaking.md` | 破壞性變更紀錄 | 〈破壞性變更紀錄〉 |
@@ -39,8 +39,8 @@
 | [R4](#r4-數值選項一律經述詞--sink-上限) | 數值選項一律經述詞 + sink 上限 | grep | 述詞 14 + `rd.int` 6 + `iseint` 2 + `parseCount` 3 | 0 |
 | [R4b](#r4b-檢核與正規化須成對isp0intispint--cint) | 檢核與正規化須成對(`isp0int`/`ispint` → `cint`) | grep | 10 | 0 |
 | [R4c](#r4c-重試次數與退避延遲須各自有上限) | 重試次數與退避延遲須各自有上限 | 常數 + 單元測試 | 2 | 0 |
-| [R5](#r5-同一次失敗恰發一則-error-事件) | 同一次失敗恰發一則 error 事件 | 擁有者鎖 + 行為表 | **擁有者 8;總量 server 27 / client 11**(2026-10-13 +1:雜湊計算失敗之入口事件) | 0 |
-| [R6](#r6-應用端形狀錯誤一律回套件錯誤封包) | 應用端形狀錯誤一律回套件錯誤封包 | **行為(測試)** | 13 情境(含 `/dwgf` 狀態碼之例外、本體無法解析 × 四路由;2026-10-13 +2:拒絕值之惡意值、下載成功之肯定式判定) | 0 |
+| [R5](#r5-同一次失敗恰發一則-error-事件) | 同一次失敗恰發一則 error 事件 | 擁有者鎖 + 行為表 | **擁有者 8;總量 server 28 / client 13**(2026-12-29 server +1:應用端直接交出讀取 `then` 即拋錯之值;client +2:`fileId` 不合格式、下載網址無法組成) | 0 |
+| [R6](#r6-應用端形狀錯誤一律回套件錯誤封包) | 應用端形狀錯誤一律回套件錯誤封包 | **行為(測試)** | 14 情境(含 `/dwgf` 狀態碼之例外、本體無法解析 × 四路由;2026-10-13 +2:拒絕值之惡意值、下載成功之肯定式判定;2026-12-29 +1:序列化後消失之值) | 0 |
 | [R7](#r7-宣告長度須等於實送位元組) | 宣告長度須等於實送位元組 | **行為(測試)** | 2 | 0 |
 | [R8](#r8-以軸列舉之測試-其成員清單須取自-fixture) | 以軸列舉之測試,成員清單須取自 fixture | grep + 覆蓋測試 | 6 檔 + 形狀軸(2026-10-13) | 0 |
 | [R9](#r9-選用之回呼參數一律於呼叫前補預設) | 選用之回呼參數一律於呼叫前補預設 | grep | 3 | 0 |
@@ -58,23 +58,25 @@
 | [R23](#r23-匯出面須最小化未被模組外使用者不得匯出且每個匯出成員須說明其用途) | **匯出面須最小化**;未被模組外使用者不得匯出,且各成員須說明用途 | grep | 5 模組 19 成員 | 0 |
 | [R21](#r21-各-mjs-一律以單一-export-default-匯出要給多個成員就合併為一個物件) | 各 `.mjs` 一律以單一 `export default` 匯出(前提:先過 R23) | grep | 24 | 0 |
 | [R22](#r22-檔名須反映其全部匯出成員匯出多個成員者取集合概念不得取其中任一成員名) | 檔名須反映其全部匯出成員(前提:先過 R23 與 R21) | grep | 23 | 0 |
-| [R24](#r24-測試用-port-一律自集中配發表取得不得手寫不得隨機不得衍生) | **測試用 port 一律自集中配發表取得**;不得手寫、隨機或衍生;**不再有固定的監聽埠(作業系統配發)** | `unit-ports` | **81 檔 139 port**(2026-12-25 重測;皆作業系統配發) | 0 |
-| [R25](#r25-test-根目錄只放測試檔非測試之共用-mjs-一律置於-testtools) | `test/` 根目錄只放測試檔;非測試之共用 mjs 置於 `test/tools/` | `ls` + `unit-ports` | **102 + 16**(2026-12-26 重測:`test/*.test.mjs` 102、`test/tools/*.mjs` 16) | 0 |
-| [R26](#r26-曝露與存取控制選項有給而無效時須收緊並告知未給者依預設) | **曝露與存取控制選項有給而無效時須收緊並告知**;未給者依預設 | grep + 行為表 | 5 選項 7 告知點 | 0 |
-| [R27](#r27-一次公開呼叫對外之全部輸出經其-ctx-之出口公開-promise-與中止競速) | **一次公開呼叫對外之全部輸出經其 ctx 之出口;公開 promise 與中止競速**(前端中止) | 位置鎖 + 行為表 | 出口 5 類 / 入口 3 方法 / error 站點 11 | 0 |
+| [R24](#r24-測試用-port-一律自集中配發表取得不得手寫不得隨機不得衍生) | **測試用 port 一律自集中配發表取得**;不得手寫、隨機或衍生;**不再有固定的監聽埠(作業系統配發)** | `unit-ports` | **85 檔 151 port**(2026-12-29 重測;皆作業系統配發) | 0 |
+| [R25](#r25-test-根目錄只放測試檔非測試之共用-mjs-一律置於-testtools) | `test/` 根目錄只放測試檔;非測試之共用 mjs 置於 `test/tools/` | `ls` + `unit-ports` | **108 + 16**(2026-12-29 重測:`test/*.test.mjs` 108、`test/tools/*.mjs` 16) | 0 |
+| [R26](#r26-曝露與存取控制選項有給而無效時須收緊並告知未給者依預設) | **曝露與存取控制選項有給而無效時須收緊並告知**;未給者依預設 | grep + 行為表 | 伺服端 6 選項 8 告知點 + 前端建構時拋錯 4(`url` 3、`apiName` 1) | 0 |
+| [R27](#r27-一次公開呼叫對外之全部輸出經其-ctx-之出口公開-promise-與中止競速) | **一次公開呼叫對外之全部輸出經其 ctx 之出口;公開 promise 與中止競速**(前端中止) | 位置鎖 + 行為表 | 出口 5 類 / 入口 3 方法 / error 站點 13 | 0 |
 | [R28](#r28-測試建構伺服器一律給-pathuploadtemp落-test_tmp案名測完即刪不得取預設值而於-repo-根建立-uploadtemp) | **測試建構伺服器一律給 pathUploadTemp**(落 test/_tmp/<案名>/,測完即刪) | 位置鎖(unit-ruleSites) | 126 站點(2026-12-25 重測,盤點指令之命中數、不計 `e2e-setup.mjs`) | 0 |
 | [R29](#r29-一次嘗試之結局不得以外來值之形狀判定不需重試以自建包裝之參照識別成功須以肯定式證明) | **一次嘗試之結局不得以外來值之形狀判定**;不需重試以自建包裝之參照識別;成功須以肯定式證明 | 位置鎖 + 行為表 | 判定站點 6 | 0 |
 | [R30](#r30-計時器相關測試以被測物之事件或可觀察條件為同步點不以等待毫秒伺服器就緒等-ready自有計時器以-optontrace) | **計時器相關測試以被測物之事件或可觀察條件為同步點,不以等待毫秒**;伺服器就緒等 `ready`、自有計時器以 `opt.onTrace`、效能時限改邏輯順序 | grep + 行為表(`api-serverReady`、`api-clientTrace`)+ 負載試驗 | 鉤子 45 檔 + 輔助 3 + 直接 C 20 案 + (d) 6 案 | 0 |
 | [R31](#r31-chromium-系瀏覽器之啟動一律經-w-playwright本套件不直接依賴-playwrightplaywright-core) | **Chromium 系瀏覽器之啟動一律經 w-playwright**;本套件不直接依賴 `playwright`／`playwright-core`(測試專用,devDependencies) | `rg`(R-PW-ONLY)+ `unit-pwWiring` | 啟動點 1 處(e2e 共用層)/ 4 個 e2e 檔皆經它 | 0 |
-| [R32](#r32-不可讀之值須由探針明確判定不得倚賴-wsemi-判斷函數是否拋錯) | **不可讀之值須由探針明確判定**;不得倚賴 wsemi 判斷函數是否拋錯(wsemi 1.9.69 起判斷函數回布林、只收原始值) | `unit-probeReadable` + 行為表(`api-hostileValueProbe`)+ grep | 探針呼叫 4 處(`encodeStrict` 1〔序列化三站點共用〕+ 下載欄位 1 + 串流辨識 2)、受保護站點 5(A1–A5)/ 判斷函數呼叫 98 行逐一歸類 | 0 |
+| [R32](#r32-不可讀之值須由探針明確判定不得倚賴-wsemi-判斷函數是否拋錯) | **不可讀之值須由探針明確判定**;不得倚賴 wsemi 判斷函數是否拋錯(wsemi 1.9.69 起判斷函數回布林、只收原始值) | `unit-encodeStrict` + 行為表(`api-hostileValueProbe`)+ grep | 探針(2026-12-29 起為 wsemi `chkReadable`)呼叫 4 處(`encodeStrict` 1〔序列化三站點共用〕+ 下載欄位 1 + 串流辨識 2)、受保護站點 5(A1–A5)/ 判斷函數呼叫 98 行逐一歸類 | 0 |
 | [R33](#r33-診斷輸出console經單一出口-diag預設只輸出固定詞彙與安全摘要不輸出資料值) | **診斷輸出(console)經單一出口 `diag`(wsemi 之 `getDiag`);預設只輸出固定詞彙與安全摘要,不輸出資料值**(前端回應物件、後端錯誤原文、請求值、路徑);`opt.logDetail`／`opt.funLog` 還原細節或轉接 | 位置鎖(`unit-ruleSites` R33)+ 行為表(`api-consoleNoValues`、`e2e-consoleNoValues`) | 診斷站點 client 4 / server 16 / managerMergeSlices 7 / worker 4 | 0 |
-| [R34](#r34-wsemi-列舉函數須以設定物件明寫層數意圖) | **wsemi 列舉函數須以設定物件明寫層數意圖**(`fsGetFilesInFolder` 等第 2 參數自 wsemi 1.9.80 起為 `opt`,未給層數即窮舉);worker 產物須重建 | grep + 差分行為(`unit-checkTotalHashLevel`) | 1(`.mjs`)+ 1 產物(`.wk.umd.js`) | 0 |
+| [R34](#r34-wsemi-列舉函數須以設定物件明寫層數意圖) | **wsemi 列舉函數須以設定物件明寫層數意圖**(`fsGetFilesInFolder` 等第 2 參數自 wsemi 1.9.80 起為 `opt`,未給層數即窮舉);切片之列舉先比檔名才取狀態;worker 產物須重建 | grep + 差分行為(`unit-checkTotalHashLevel`) | wsemi 列舉函數 0(2026-12-29 起改用 `fs.readdirSync`)、暫存夾之列舉 2 | 0 |
 | [R35](#r35-路徑是否位於資料夾內一律以-wsemi-之-ispathinside-判定不自寫呼叫端交-optpath2026-11-30) | **路徑是否位於資料夾內一律以 wsemi `isPathInside` 判定**,不自寫;呼叫端交 `opt.path` | grep + 行為表(`api-pathTraversal`)+ `unit-ruleSites` R35 | 1(client 落點判定) | 0 |
 | [R36](#r36-使用端交來之函數型值回呼型選項經-iscallbackfun下載串流之清理經-haspipe-與可讀之-destroy2026-12-03) | **使用端交來之函數型值**:回呼型選項經 `isCallbackFun`(可讀、非 async generator),下載串流之清理經 `hasPipe` 與可讀之 destroy(wsemi 1.9.96 起 `isfun` 以 `typeof` 判定) | `unit-isCallbackFun` + 行為表(`api-callbackOptions`)+ `unit-ruleSites` R36 | 回呼站點 4 + 串流站點 2 | 0 |
 | [R37](#r37-收取中之內容只寫入本次專用之暫存名收妥後才改名為正式名改名與刪除遇占用之重試由-retryonbusy-單一擁有2026-12-22) | **收取中之內容只寫入本次專用之暫存名,收妥後才改名為正式名**(切片、nodejs 下載);改名、刪除、合併結果之雜湊與合併完成標記之寫入,遇占用或開檔數過多之重試由 `retryOnBusy` 單一擁有 | grep + 行為表(`api-sliceParallel`、`api-downloadAtomic`、`unit-mergeBusy`、`unit-mergeUnreadable`)+ `unit-ruleSites` R37 | 8(三檔各改名 1、刪除 1;worker 之雜湊 1;合併後之寫 `.done` 1) | 0 |
 | [R38](#r38-驗證通過前不得讀入解壓解析請求本體不得發事件2026-12-23) | **驗證通過前不得讀入、解壓、解析請求本體,不得發事件**(六路由、`serverHapi` 外掛模式、自建伺服器之未命中請求);控制類三路由由套件於驗證後自行收取與解析 | grep + 行為表(`api-verifyBeforeBody`、`api-controlBody`、`api-overLimit`、`api-missRoute`)+ `unit-ruleSites` R38 | 8 | 0 |
-| [R39](#r39-讀不到狀態不等於不存在以檔案有無決定後續者讀不到即失敗2026-12-25) | **讀不到狀態不等於不存在**:以檔案有無決定後續者(合併佇列),讀不到即以固定訊息失敗,既有檔案不動 | grep + 行為表(`unit-mergeUnreadable`、`api-mergeUnreadable`)+ `unit-ruleSites` R39 | 已改 13 + 刻意不改 14 | 內層 2(須 wsemi 1.9.128 以上) |
+| [R39](#r39-讀不到狀態不等於不存在以檔案有無決定後續者讀不到即失敗2026-12-25) | **讀不到狀態不等於不存在**:以檔案有無決定後續者(合併佇列),讀不到即以固定訊息失敗,既有檔案不動 | grep + 行為表(`unit-mergeUnreadable`、`api-mergeUnreadable`)+ `unit-ruleSites` R39 | 已改 14 + 刻意不改 13 | 內層 2(須 wsemi 1.9.128 以上) |
 | [R40](#r40-應用端交出之串流開啟或關閉失敗時服務照常交出之當下即經-holdstreamread2026-12-25) | **應用端交出之串流開啟或關閉失敗時,服務照常**:交出之當下即經 `holdStreamRead`,且只由本套件關閉或經 `stream.pipeline` | grep + 行為表(`api-downloadStreamFail`)+ `unit-ruleSites` R40 | 3(另 `stream.pipeline` 1,已涵蓋) | 0 |
+| [R41](#r41-靜態檔之路由不提供上傳暫存夾2026-12-29) | **靜態檔之路由不提供上傳暫存夾**:夾本身與其內任何項目皆同檔案不存在(404);以實際位置判定 | grep + 行為表(`api-staticUploadTemp`)+ `unit-ruleSites` R41 | 1 | 0 |
+| [R42](#r42-停止伺服器時收尾背景工作2026-12-29) | **停止伺服器時收尾背景工作**:送出等待中之切片回應、不啟動新合併、等候進行中之合併(有時限) | grep + 行為表(`api-serverStop`)+ `unit-ruleSites` R42 | 延遲 1、合併 1 | 0 |
 
 > **第十二輪之總結(2026-10-13)**:起因為 w-serv-hapi 之 agent 提出之外部建議四項(上傳管線不判接聽者即落檔、verifyConn 非函數即全放行、serverHapi 模式之 stop、corsOrigins 文件)。四項事實全屬實,但三項修法各撞既有設計(建構期失敗不拋出之通道、R12 之單一擁有者、merge-slices-get S3 之冪等、hapi 無移除路由 API)。方案經三份獨立複審(Claude Opus 5.5 ×2、Codex GPT-6.1-Sol ×1,各自於 HEAD 之 worktree 實跑)擴充為七個變更單元:**R12 延伸至上傳管線**(閘門 4 站點 + admit 期間中斷之補判 2 站點,後者為複審發現之既有缺陷:handler 永不終結、/slc 漏 fd)、合併佇列在途消費之跨實例隔離(複審發現)、**新立 R26**(verifyConn、corsOrigins、useInert、pathStaticFiles)、文件。外部建議之 #3 只補文件,改行為列下輪提案。逐條核對見當輪之 `tmp/r12-複審彙整.md`,定案方案見 `tmp/r12-全盤.md` §9。
 > 帳本自身之錯誤 2 件:R25 之執行指令 `--timeout 60000` 過期(package.json 為 180000)、`unit-ruleSites` 之「帳本須涵蓋全部規則」清單只列到 R18(R19–R25 缺頁不會紅);皆已更正。另 `tmp/measure_sites.mjs` 仍讀第十一輪併檔前之 `buildDownloadSource.mjs` 而無法執行,本輪以 `tmp/r12/sites.mjs`(同 `readCode` 剝註解規則、保留行號)產生逐站點清單。
@@ -111,7 +113,7 @@
 | L2 | **「原樣交出」以 codec 往返為界**:頂層 undefined → null(伺服端正規化);Error → `'Name: message'`;**非 plain 之類別實例帶字串 name/message → `'[object Object]'`**(wsemi `obj2stru8arr` 之 replacer 以 lodash `isError` 判為 Error 後 `toString()`,資訊全失);`toJSON` 先於上述判定 | wsemi codec 之行為,不在本 repo 修;repo 根 `建議wsemi修正-codec.md` 交 wsemi 主責判斷 |
 | L3 | **惡意值原樣交出**:getToken 以已撤銷之 Proxy 等惡意值拒絕時,該值原樣交給 error 監聽器與呼叫端,其讀取可能拋錯 | 主控裁示 2:「非 Error 者原樣交出」(`classifyFailure`)不因值難讀而改變;JSDoc 明載 |
 | L4 | **accessor 或 `toJSON`「回傳」之「讀 `Symbol.toStringTag` 即拋錯」之物件不被探針涵蓋**(2026-11-19,R32):例 `{ get g() { return <拋錯之 Symbol.toStringTag 物件> } }`、`{ toJSON() { return { n: <同上> } } }`。wsemi 1.9.68 之序列化器內之判斷函數會逐值讀標籤而回 error + 一則事件;1.9.69 起判斷函數不拋錯,現被序列化為其可見之鍵(宣稱成功)。**已撤銷之 Proxy 與 `get` 陷阱拋錯者不受影響**(`JSON.stringify` 自身即拋,實測新舊版皆 error) | 探針不得呼叫 accessor 與 `toJSON`(R7 之 #34b:`toJSON` 只執行一次;其呼叫次數由序列化器掌握),故看不到其回傳值。要補須由序列化器內建可讀性探針(wsemi 側,見 `sgud/feedback/feedback.md` 2026-11-19 之提案①)。獨立複審實測 |
-| L5 | **頂層 `pm.resolve(<讀 then 即拋錯之值>)` 與 `pm.reject(<函數型別之值>)` 之事件數**(2026-11-19 觀察,非 R32 引入,舊新版 wsemi 逐格相同):`pm.resolve(<已撤銷之 Proxy>)`、`pm.resolve(<get 陷阱拋錯之 Proxy>)` 由 Promise 之 resolve 程序自身以原生 `TypeError` 拒絕 → 錯誤封包(內容為該錯誤之文字)、伺服器 0 則事件;`pm.reject(<函數型別之值,含已撤銷之函數 Proxy>)` 經 `canonProtocolValue` 正規化為 `null` → 錯誤封包 `{ error: null }`、0 則事件 | 不在本輪範圍(派工明定上列以外之行為不變);R5 之「應用端拒絕本身 0 則」之既有口徑所涵。已於 `api-hostileValueProbe` A1 以「既有語意」明列,不使其被誤認為缺口 |
+| L5 | **頂層 `pm.resolve(<每次讀取 then 結果不同之值>)` 與 `pm.reject(<函數型別之值>)`**:①`pm.resolve` 於交給 Promise 之前先讀一次 `then`(2026-12-29,拋錯者為 `output can not be serialized` + 一則事件,R5),Promise 自身另讀一次;第一次正常而第二次才拋錯者仍以引擎之訊息拒絕、0 則事件。②`pm.reject(<函數型別之值,含已撤銷之函數 Proxy>)` 經 `canonProtocolValue` 正規化為 `null` → 錯誤封包 `{ error: null }`、0 則事件 | ①只見於合成之形狀(帶狀態之存取器);要涵蓋須自行實作 Promise 之 resolve 程序。②屬應用端拒絕本身(0 則),既有語意;`api-hostileValueProbe` A1 明列 |
 | L6 | **控制類三路由(`/ulctr`、`/dwgfn`、`/dw`)之 `JSON.parse` 沒有元素數上限**(2026-12-24):只限位元組(16MB、64KB、64KB,且不大於 `sizeMsg`) | wsemi 之元素計數為其內部函數,沒有公開者;不得直接引用內部檔,亦不自寫一份等價函數(見 `sgud/feedback/feedback.md`)。待 wsemi 提供公開函數後套用。`/dwgfn`、`/dw` 之上限 64KB,影響有限 |
 | L7 | **同步之 `verifyConn` 不受 `checkTimeoutMs` 限制**(2026-12-24):同步函數執行中整個行程不處理其他工作,任何計時器皆無法中斷它 | JavaScript 單執行緒之性質;JSDoc 明載,耗時之檢查須寫成回傳 Promise |
 | L8 | **`fileHash` 分大小寫,而 Windows 之檔名不分**(2026-12-24):通過驗證之他人若知道某檔之雜湊,可使他人已合併而未取走之結果變為失敗,或以錯誤內容覆寫切片而使合併失敗。內容不會被換成錯檔(合併後之雜湊核對把關,R18),重新上傳即可恢復 | 本版不改。須先通過 `verifyConn` 且知道雜湊,後果限於該次上傳失敗;自家前端送出之雜湊皆為小寫。處置方向為 `fileHash` 只收小寫或統一轉小寫,屬對外格式之變更,另行評估 |

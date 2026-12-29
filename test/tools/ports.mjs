@@ -161,6 +161,10 @@ let alloc = [
     ['api-missRoute', 6, '三種設定(CORS 全開 + 限定來源 + 停用)各一台自建伺服器與一台純 hapi 之對照'],
     ['api-optionsNotice', 1, '自建伺服器(其餘以未啟動之外部 serverHapi 與 inject 驗)'],
     ['api-downloadStreamFail', 1, '子行程伺服器'],
+    ['api-staticUploadTemp', 9, '暫存夾在靜態夾之內 + 兩者相同 + 不相干 + 暫存夾為目錄連結 + 目標不存在之連結 + 無暫存夾 + 暫存夾名為索引頁 + 靜態夾在暫存夾之內 + 同一夾之兩種寫法'],
+    ['api-vanishingOutput', 1, '伺服器'],
+    ['api-serverStop', 1, '自建伺服器(各案依序建立與停止)'],
+    ['api-clientInput', 1, '記錄請求數之純 http 伺服器(各案依序建立與關閉)'],
 ]
 
 //slots, 各檔之配額與(首次取用時才取得之)埠: name -> { count, ports }

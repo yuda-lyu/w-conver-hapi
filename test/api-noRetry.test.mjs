@@ -125,6 +125,17 @@ describe('api-noRetry', function() {
             assert.strict.deepEqual(r.data.retryable, false, `${name}: body`)
             assert.strict.deepEqual(r.retryableHeader, 'false', `${name}: header`)
         }
+        //Windows 之裝置名亦非安全之識別字(各平台一致): 同一處置, 且不得以其為檔名寫入
+        for (let id of ['CON', 'nul', 'Com1', 'LPT9']) {
+            for (let [name, fn, expect] of [
+                [`/ulctr fileHash ${id}`, () => postJson('/ulctr', { mode: 'check-total-hash', fileHash: id }), 'invalid fileHash in payload'],
+                [`/slc packageId ${id}`, () => post('/slc', Buffer.alloc(10), slcHd({ 'Content-Type': 'application/octet-stream', 'package-id': id })), 'invalid packageId in headers'],
+            ]) {
+                let r = await fn()
+                assert.strict.deepEqual([r.data.error, r.data.retryable, r.retryableHeader], [expect, false, 'false'], name)
+            }
+        }
+        assert.strict.deepEqual(fs.readdirSync(pathUploadTemp), [], '不得寫入任何檔案')
         //GET /dwgf
         let rg = await fetch(`${base}/dwgf?fileId=&token=t`)
         let dg = await parse(rg)

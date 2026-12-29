@@ -176,10 +176,10 @@ uncaughtException: cbProgress boom
 
 **盤點指令**
 ```bash
-grep -n "cbProgress(\|fetchToken()\|verifyConn(" src/WConverhpClient.mjs src/WConverhpServer.mjs
+grep -n "cbProgress(\|fetchToken(ctx)\|verifyConn(" src/WConverhpClient.mjs src/WConverhpServer.mjs
 grep -c "getToken()" src/WConverhpClient.mjs      # 須為 1: getToken 之呼叫只在 fetchToken 內(取值 + await + undefined/null → 空字串之唯一擁有者; 處置留在兩個呼叫點)
 grep -c "Promise.resolve(cb(msg)).catch(report)" src/WConverhpClient.mjs   # 須為 1: ctx.wrapProgress 接住 cbProgress 回傳值之拒絕(不等候)
-grep -c "await ctx.callApp(() => fetchToken())" src/WConverhpClient.mjs   # 須為 2(callApiCore 每次嘗試、downloadBrowser 管理器路徑於 dwgfn 成功後); 2026-10-13 起經呼叫層級之出口 ctx.callApp: 已中止即不呼叫、懸置中不再等待(R27)
+grep -c "await ctx.callApp(() => fetchToken(ctx))" src/WConverhpClient.mjs   # 須為 2(callApiCore 每次嘗試、downloadBrowser 管理器路徑於 dwgfn 成功後); 2026-10-13 起經呼叫層級之出口 ctx.callApp: 已中止即不呼叫、懸置中不再等待(R27)
 ```
 
 **站點數:7(已套 7 / 未套 0)** —— 第十一輪更正(A 卷 A4):原站點 4 之括號內自承「`downloadBrowser` 為組 URL 另取一次」,而「已套」之敘述(在 async 函數內、拋錯進重試)只對 `callApiCore` 成立,**涵蓋不到第二個呼叫點**;該點無 `undefined/null` 正規化(URL 帶 `token=undefined`,伺服器 `isestr('undefined')` 為真而以 `Bearer undefined` 交 verifyConn)、拋錯原樣逸出 `download()`。教訓可轉移:**凡「已套」那一列的敘述裡出現第二個站點名,該站點就要各自有一列與各自的判準**
@@ -231,7 +231,7 @@ grep -c "await ctx.callApp(() => fetchToken())" src/WConverhpClient.mjs   # 須�
 | error 事件 | `ctx.emit` | 不發 |
 | console 訊息(重試訊息、回應形狀異常之診斷) | `ctx.log`(2026-11-24 起經 `diag`,不直接呼叫 console;見 R33) | 不印 |
 | 應用端 `cbProgress` | `ctx.wrapProgress`(兼補預設;拋錯與回傳之拒絕合計只報首次,R9、R13) | 不呼叫;中止前所回傳之 Promise 於中止後才拒絕者亦不發事件 |
-| 應用端 `getToken` | `ctx.callApp(() => fetchToken())` | 已中止不呼叫;懸置中不再等待 |
+| 應用端 `getToken` | `ctx.callApp(() => fetchToken(ctx))` | 已中止不呼叫;懸置中不再等待,其時限之計時器於中止當下清除 |
 | 公開 promise 之結局 | `ctx.run`(入口競速:本體與中止競速) | 尚未 settle 者一律以 `signal.reason` 拒絕 |
 
 唯一例外:`openCall` 內之 `invalid opt.signal`(型別錯誤時尚無中止範圍,以 `evEmit` 直接發出)。各等待點之判斷(`send` 開頭、重試迴圈、切片迴圈、合併輪詢之 `.then`)**只是提早停工、釋放資源之最佳化,不是正確性之來源**——漏判不構成契約缺陷,只延後資源之釋放。**例外為不可撤銷之副作用前之判斷**(交給瀏覽器下載管理器之 `a.click()` 前、nodejs 落檔之建檔前):入口競速只決定 promise 之結局,擋不住已發生之副作用,故此二處是正確性之一環,以 `unit-ruleSites` 之 R27 位置鎖守住(取 token 之後、`a.click()` 之前判中止;建檔前判中止、建檔後註冊刪除)。
@@ -259,16 +259,16 @@ grep -c "await ctx.callApp(() => fetchToken())" src/WConverhpClient.mjs   # 須�
 **盤點指令**
 ```bash
 grep -cE "evEmit\('error'" src/WConverhpClient.mjs                 # 剝註解後須為 1: 只在 openCall(invalid opt.signal); 裸跑 2(executeCore 內另有一行註解掉之舊派發), 權威判定在 unit-ruleSites
-grep -cE "ctx\.emit\('error'" src/WConverhpClient.mjs              # 須為 10(見下表; 2026-10-14 +1: sendDataSlice 之雜湊計算失敗)
+grep -cE "ctx\.emit\('error'" src/WConverhpClient.mjs              # 須為 12(見下表; 2026-10-14 +1: sendDataSlice 之雜湊計算失敗; 2026-12-29 +2: download 之 fileId、downloadBrowser 之網址組成)
 grep -cE "console\.\w+\(" src/WConverhpClient.mjs                  # 剝註解後須為 0(2026-11-24 R33 起): 診斷輸出只經 genCallCtx 之 ctx.log → diag(裸跑另含註解內之字樣, 權威判定在 unit-ruleSites)
-grep -cE "ctx\.callApp\(\(\) => fetchToken\(\)\)" src/WConverhpClient.mjs   # 須為 2: callApiCore、downloadBrowser 管理器路徑
+grep -cE "ctx\.callApp\(\(\) => fetchToken\(ctx\)\)" src/WConverhpClient.mjs   # 須為 2: callApiCore、downloadBrowser 管理器路徑
 grep -cE "ctx\.wrapProgress\(" src/WConverhpClient.mjs             # 剝註解後須為 2: send、sendDataSlice; 裸跑 4(另 2 行為說明之註解), 權威判定在 unit-ruleSites
 grep -cE "openCall\(opt\)" src/WConverhpClient.mjs                 # 須為 3: execute、upload、download
-grep -cE "ctx\.run\(" src/WConverhpClient.mjs                      # 須為 4: execute 1、upload 1、download 2(依環境)
+grep -cE "ctx\.run\(" src/WConverhpClient.mjs                      # 須為 3: execute、upload、download 各 1(2026-12-29 起 download 於 ctx.run 內先檢核 fileId 才依環境分支; 其前為 4)
 grep -nE "new AbortController\(|addEventListener\('abort'" src/WConverhpClient.mjs   # 須為空: 由 src/abortScope.mjs 擁有
 ```
 
-**站點數:出口 5 類 / 入口 3 方法;error 站點 11(ctx.emit 10 + evEmit 1)**(2026-10-14 盤點;2026-10-13 為 10)
+**站點數:出口 5 類 / 入口 3 方法;error 站點 13(ctx.emit 12 + evEmit 1)**(2026-12-29 盤點;2026-10-14 為 11,2026-10-13 為 10)
 
 | ctx.emit('error' 之站點 | 所在 |
 |---|---|
@@ -281,6 +281,8 @@ grep -nE "new AbortController\(|addEventListener\('abort'" src/WConverhpClient.m
 | upload 輸入不支援 | `uploadCore` |
 | 未給 fdDownload | `downloadNodejs` |
 | 管理器路徑 getToken 拋錯 | `downloadBrowser`(catch 內先判中止,中止者不發) |
+| 字串之 `fileId` 含孤立代理對(2026-12-29) | `download`(各環境一致,不送出請求、不重試) |
+| 下載網址無法組成(2026-12-29;字串以外之 `fileId` 或 token 於編碼時拋錯) | `downloadBrowser` 管理器路徑 |
 | upload 之雜湊計算失敗(2026-10-14) | `sendDataSlice` 之 `hashOf`(catch 內先判中止,中止者以 reason 拒絕、不發;其餘一則事件 + `classifyFailure` 之值、不重試) |
 
 | 最佳化之等待點(非正確性來源) | 所在 |
@@ -300,5 +302,31 @@ grep -nE "new AbortController\(|addEventListener\('abort'" src/WConverhpClient.m
 **分辨力**:`api-clientAbort` 對 HEAD 之 client(無 opt.signal)與審計時之模擬版 v1(只在等待點判中止)皆紅。
 
 > **使用者視角驗收時發現並修正(2026-10-13)**:以真實呼叫端寫法於 nodejs 下載中途取消,**拒絕當下**不完整檔仍在(10/10;`setImmediate` 後才刪)—— pipeline 之錯誤分支於串流銷毀、寫入 fd 關閉之後才執行。原測試於拒絕後等 500ms 才查,量不到「拒絕當下」(與審計時之「settle 之後」代替「abort 之後」同型,經驗 E3b 之第五次)。且「取消後立刻重新下載同一檔」時,晚到之刪除可刪到新檔、晚到之建檔(標頭已到時中止,續行仍進落檔)可截斷新檔。修法見上表「nodejs 落檔」列;`api-clientAbort` 之 D1、T1 改於拒絕當下查(修正前紅、修正後綠),另增「標頭已到時中止後立即重下載同一檔」一格(修正前亦綠:本機時序下舊呼叫之建檔與刪檔皆早於新下載建檔,只作回歸守門);`unit-ruleSites` 之 R27 鎖「建檔前判中止、建檔後註冊」之位置。
+
+---
+
+### R42 停止伺服器時收尾背景工作(2026-12-29)
+
+**狀態:2026-12-29 新立並套用,站點:切片回應之延遲 1、合併之啟動 1,缺口 0**
+
+**規則**
+1. `stop` 返回後,本實例不再寫入上傳暫存夾,行程得自行結束。凡於請求處理函數返回之後仍會執行之工作(計時器、未等候之 Promise),皆須由 `stop` 收尾:立即完成、取消,或於時限內等候。
+2. **等待 `delayForSlice` 之切片回應**:只由 `delayReply` 起計時器;停止時立即送出(內容與正常者相同,該切片已就位),停止後到達者不再延遲。
+3. **停止後不啟動新合併**:伺服器以 `opt.isStopping` 交給 `managerMergeSlices` 之 `push`;判定與登記合併須在同一同步段內(其間不得有 `await`),使停止者不是看到已登記之合併,就是合併未啟動。該次請求以既有之 `merge-slices-push failed` 回應,切片不動,重新上傳可續用。
+4. **等候進行中之合併**:每次啟動之合併以 `opt.onMerge` 登記,其 Promise 不論成敗皆 resolve;`stop` 於 hapi 停止之後等候全部已登記者。
+5. **時限**:在途請求與合併共用 `msStop`(5 秒,同 hapi `server.stop` 之預設值),由開始停止起算。逾時者發一則 `error` 事件(`stop server error: merging slices is still in progress`)即返回,不強制終止合併(強制終止會留下寫到一半之暫存檔)。在途請求已用盡時限者,剩餘時限為 0 毫秒:仍以計時器等候一輪事件迴圈,其到期前結束之合併算完成;不得視為不限時,亦不得不等候即判為逾時。
+6. 停止狀態由設定者還原:停止途中再次呼叫 `stop` 者會被 hapi 拒絕,不得解除前一次之停止狀態。給予 `serverHapi` 者停止後可由宿主重新啟動,故還原;宿主自行停止其伺服器者不經 `stop`,本條不適用(JSDoc 明載)。
+7. 停止時檔案系統之有限重試(`retryOnBusy`)與刪除暫存檔之背景續試不另取消:前者在合併之內而受規則 4 等候,後者之計時器不阻止行程結束。
+
+**why**:延遲中之切片回應屬在途請求,使 hapi 之停止等滿延遲或時限;合併則不在 hapi 所等候之範圍內,合併進行中時,`stop` 早於合併結束即返回,呼叫端隨後清理暫存夾或結束行程,合併結果即不確定。
+
+**盤點指令**
+```bash
+grep -nE "^[^/]*setTimeout\(" src/WConverhpServer.mjs src/managerMergeSlices.mjs     # server 3: 收取本體之時限(drain)、delayReply、ready; managerMergeSlices 1: 合併之脫勾
+grep -n "delayReply(" src/WConverhpServer.mjs                                       # 呼叫 1(/slc 之成功回應)
+grep -n "isStopping\|onMerge" src/WConverhpServer.mjs src/managerMergeSlices.mjs    # 傳入 1 處、判定 1 處、登記 1 處
+```
+
+**機械化保護**:`test/api-serverStop.test.mjs`(停止之耗時、等待中之切片回應、合併進行中之停止與停止後暫存夾不再改變、停止後不啟動新合併、逾時之事件、時限已用盡時之兩種結局、行程自行結束)、`test/unit-ruleSites.test.mjs` 之 R42(各只有一處、`stop` 內之順序、判定與登記之間沒有 `await`)。
 
 ---

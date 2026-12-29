@@ -92,11 +92,11 @@ for f in src/*.mjs; do n=$(basename "$f" .mjs); \
 ls src/*.mjs | wc -l   # 須為 16
 ```
 
-**站點數:16 檔(A 7 / B 5 / C 3 / 入口 2;`sanitizeFilename` 同時屬 A 與 B)** —— 2026-11-30 刪 `isPathInside`(改用 wsemi 之同名函數,R35);2026-12-03 增 `isCallbackFun`(R36);2026-12-22 刪 `diagOpt`、`encodeRfc5987`(改用 wsemi 之 `pickDiagOpt`、`encodeRfc5987`),增 `retryOnBusy`(R37);2026-12-25 增 `hashFile`(R39)
+**站點數:16 檔(A 7 / B 5 / C 3 / 入口 2;`sanitizeFilename` 同時屬 A 與 B)** —— 2026-11-30 刪 `isPathInside`(改用 wsemi 之同名函數,R35);2026-12-03 增 `isCallbackFun`(R36);2026-12-22 刪 `diagOpt`、`encodeRfc5987`(改用 wsemi 之 `pickDiagOpt`、`encodeRfc5987`),增 `retryOnBusy`(R37);2026-12-25 增 `hashFile`(R39);2026-12-29 刪 `probeReadable`(改用 wsemi 之 `chkReadable`,R32),增 `canonProtocolValue`(R6)
 
 | 理由 | 檔 |
 |---|---|
-| **A 多檔共用** | `isSafeId`(server、checkSlicesHash、managerMergeSlices 三檔)、`sanitizeFilename`(server、client 兩檔;亦屬 B)、`encodeStrict`(server、client、managerMergeSlices)、`probeReadable`(server、encodeStrict;亦有 `unit-probeReadable`)、`isCallbackFun`(server、client;亦有 `unit-isCallbackFun`;2026-12-03,R36)、`retryOnBusy`(server、client、managerMergeSlices、mergeSlices;亦有 `unit-retryOnBusy`;2026-12-22,R37)、`hashFile`(managerMergeSlices、mergeSlices;2026-12-25,R39) |
+| **A 多檔共用** | `isSafeId`(server、checkSlicesHash、managerMergeSlices 三檔)、`sanitizeFilename`(server、client 兩檔;亦屬 B)、`encodeStrict`(server、client、managerMergeSlices)、`canonProtocolValue`(server、managerMergeSlices;2026-12-29,R6)、`isCallbackFun`(server、client;亦有 `unit-isCallbackFun`;2026-12-03,R36)、`retryOnBusy`(server、client、managerMergeSlices、mergeSlices;亦有 `unit-retryOnBusy`;2026-12-22,R37)、`hashFile`(managerMergeSlices、mergeSlices;2026-12-25,R39) |
 | **B 重要且有獨立單元測試** | `managerMergeSlices`(`unit-mergeGeneration`)、`routeSpec`(`unit-routeSpec`)、`retryDelay`(`unit-retryDelay`)、`sanitizeFilename`(`unit-pathSafety`)、`abortScope`(`unit-abortScope`;主控裁示「中止範圍移至獨立模組並以單元測試涵蓋」,只被 client 引用,故理由為 B 而非 A) |
 | **C 建置輸入** | `mergeSlices`、`checkSlicesHash`、`checkTotalHash`(三者另有 `unit-workerBundles` 之差分測試) |
 | 入口 | `WConverhpServer`、`WConverhpClient` |
@@ -106,7 +106,7 @@ ls src/*.mjs | wc -l   # 須為 16
 | 原檔 | 行 | 併入 | 原本為何不該獨立 |
 |---|---|---|---|
 | `hasPipe.mjs` | 42 | `buildDownloadSource.mjs` | 只被 buildDownloadSource 引用;R1 那一列鎖的是「屬性讀取在 try 內」,與住哪個檔無關(測試錨點已改取函式區段) |
-| `canonProtocolValue.mjs` | 34 | `encodeOut.mjs` | 只被 encodeOut 引用;R3/R6 提到它是以**函式名**為錨,不是檔名 |
+| `canonProtocolValue.mjs`(2026-12-29 因 `managerMergeSlices` 亦須使用而再獨立成檔) | 34 | `encodeOut.mjs` | 當時只被 encodeOut 引用;R3/R6 提到它是以**函式名**為錨,不是檔名 |
 | `isValidFileSize.mjs` | 37 | `validDownloadField.mjs` | 只被 validDownloadField 引用;R4 之述詞計數改掃 validDownloadField |
 | `normalizeUploadInput.mjs` | 51 | `WConverhpClient.mjs` | 只被 client 引用,且 client 已有三個同層級之模組層函式(`decodeFilenameFromHeader`/`saveStreamToFile`/`classifyFailure`) |
 | `responseU8aStreamWithError.mjs` | 55 | `responsePacket.mjs`(具名匯出) | 只被 server 引用,且它本身即 `responseU8aStream` 之薄包裝 —— 兩者是同一協定層的兩個出口 |
@@ -243,16 +243,17 @@ grep -B12 "^let r = {" src/managerMergeSlices.mjs src/routeSpec.mjs test/tools/a
 **規則**
 1. wsemi 1.9.80 起,`fsTreeFolder`、`fsTreeFolderWithHash`、`fsGetFilesInFolder`、`fsGetFilesWithHashInFolder`、`fsGetFoldersInFolder`(及各 `*Core`)之第 2 參數為設定物件 `opt = {}`:`opt.levelLimit` 為有效正整數才限層,**未給即窮舉全部層級**(舊版第 2 參數為層數、預設 1 層);第 2 參數給了而非物件(舊寫法之數字)拋 `invalid opt: must be an object`,第 3 個引數有給拋 `invalid arguments: must be fd and opt only`。
 2. 本套件呼叫這類函數時,第 2 參數一律為物件且**明寫層數意圖**:要第 1 層者寫 `{ levelLimit: 1 }`;本意窮舉者可省略第 2 參數,但須在呼叫處註明為刻意窮舉。不寫舊式數字,不依賴省略即第 1 層。
-3. `checkTotalHash` 之切片檔皆平放於 `pathUploadTemp` 下(`${fileHash}_${n}`),只需第 1 層,故為 `fsGetFilesInFolder(pathUploadTemp, { levelLimit: 1 })`;不得改為窮舉(子資料夾內同前綴之檔不是本檔之切片,窮舉會把它計入 `slks`,進而使前端就不存在之切片索引逐片確認)。對外簽章與回傳形狀不變。
+3. `checkTotalHash` 之切片檔皆平放於 `pathUploadTemp` 下(`${fileHash}_${n}`),只需第 1 層。2026-12-29 起改用 `fs.readdirSync(pathUploadTemp)`(只列第 1 層),**先以檔名前綴篩出本檔之切片才取狀態**:原以 `fsGetFilesInFolder(pathUploadTemp, { levelLimit: 1 })` 列舉,對夾內每一個項目各取一次狀態,夾內無關之檔愈多愈慢(20,000 個無關檔時每次 411～584 毫秒,改後 12～16 毫秒;產物 443～579 毫秒,改後 36～42 毫秒)。不得改為窮舉(子資料夾內同前綴之檔不是本檔之切片,窮舉會把它計入 `slks`,進而使前端就不存在之切片索引逐片確認)。對外簽章與回傳形狀不變。
 4. **受 R14 約束**:伺服器實際執行者為 `src/checkTotalHash.wk.umd.js`,其 base64 內嵌段**內含打包當時之 wsemi 列舉函數程式**。故升 wsemi 後,只改 `.mjs` 而不重建產物,產物仍為舊版 wsemi 之層數語意(舊預設 1 層),測試照綠;改了 `.mjs` 之層數寫法而不重建,則實際行為不變。**每次改 `checkTotalHash.mjs` 或升 wsemi,皆須依 `script.txt` 列序跑 `node toolg/gDistRollupWorkerFuncs.mjs`**(只產 `src/*.wk.umd.js`;`dist/*` 由 `toolg/gDistRollup.mjs` 於發布流程產製)。
 
 **why**:省略第 2 參數之舊寫法於新版**靜默**由第 1 層變窮舉(無從以錯誤攔截);`pathUploadTemp` 下若有子資料夾(備份夾、他程序暫存),其內之同前綴檔會被當成切片。
 
 **站點全集**(盤點指令:`git grep -nE "\b(fsTreeFolder|fsTreeFolderWithHash|fsGetFilesInFolder|fsGetFilesWithHashInFolder|fsGetFoldersInFolder)(Core)?\s*\(" -- . ':!dist' ':!docs' ':!*.wk.umd.js'`)
+- 2026-12-29 起 `src/` 內無此類呼叫。暫存夾之列舉 2 處(`git grep -n "readdirSync(" -- "src/*.mjs"`):`src/checkTotalHash.mjs`、`src/checkSlicesHash.mjs`,皆先比檔名才取狀態或讀取內容;以下二列為其前之紀錄
 - `src/checkTotalHash.mjs:107` `fsGetFilesInFolder(pathUploadTemp, { levelLimit: 1 })`:已套(第 1 層),`.mjs` 為建置輸入
 - 產物 `src/checkTotalHash.wk.umd.js`:內嵌 wsemi 1.9.80 之列舉程式與呼叫端 `{levelLimit:1}`(驗證:`node -e "let c=require('fs').readFileSync('src/checkTotalHash.wk.umd.js','utf8');let m=c.match(/[A-Za-z0-9+\/=]{500,}/g);let d=Buffer.from(m.join(''),'base64').toString('utf8');console.log(d.includes('levelLimit:1'),d.includes('invalid opt: must be an object'))"`,須印 `true true`;前者證明呼叫端為第 1 層,後者證明內嵌者為 1.9.80 之列舉程式)
 - `src/checkSlicesHash.mjs`、`mergeSlices.mjs`、`WConverhpServer.mjs`、`WConverhpClient.mjs`、`managerMergeSlices.mjs`:無此類呼叫;另兩個產物於升 wsemi 後重建,位元組不變
-- 共 1 站(+ 1 產物);根目錄範例 `scla.mjs`、`sclb.mjs`、`sclc.mjs`、`scld.mjs`、`srv.mjs`、README、JSDoc 無此類呼叫
+- 2026-12-29 前共 1 站(+ 1 產物);根目錄範例 `scla.mjs`、`sclb.mjs`、`sclc.mjs`、`scld.mjs`、`srv.mjs`、README、JSDoc 無此類呼叫
 
 **判準**:盤點指令之每一處第 2 參數皆為物件;`test/unit-checkTotalHashLevel.test.mjs` 全綠(`.mjs` 與 `.wk.umd.js` 兩個實作各一案);植入「改回舊式數字／省略／`levelLimit: 2`／`null`／`0`／空物件」並**重建產物**後皆須使兩案轉紅(變異證據見 `sgud/exp/experience.md`)。
 

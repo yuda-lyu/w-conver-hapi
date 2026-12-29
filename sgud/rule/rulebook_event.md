@@ -10,15 +10,15 @@
 
 **盤點指令**
 ```bash
-grep -cE "^\s*evEmit\('error'" src/WConverhpServer.mjs   # 總量(維護提示): 須為 22(第十一輪 28 → 19; 第十二輪 → 21: 上傳管線閘門、/main 之 admit 期間中斷補判; 2026-12-23 failPayload −1、readControl +1; 2026-12-24 /slc 接收時未預期之例外 +1); 以 ^\s* 錨定排除被註解掉之派發
-grep -cE "^\s*(evEmit|ctx\.emit)\('error'" src/WConverhpClient.mjs   # 總量(維護提示): 須為 11(第十一輪 13 → 10; 2026-10-13 起計入呼叫層級之 ctx.emit, 組成為 ctx.emit 9 + evEmit 1, 見下方 2026-10-13 註; 2026-10-14 結局判定修正 → 11: 雜湊計算失敗之入口事件 +1); 裸跑不加 ^\s* 會多計註解掉之派發 —— 第十輪納入時沿用 server 指令而未驗分辨力(B 卷 §①-1.5)
+grep -cE "^\s*evEmit\('error'" src/WConverhpServer.mjs   # 總量(維護提示): 須為 23(第十一輪 28 → 19; 第十二輪 → 21: 上傳管線閘門、/main 之 admit 期間中斷補判; 2026-12-23 failPayload −1、readControl +1; 2026-12-24 /slc 接收時未預期之例外 +1; 2026-12-29 procApp 之讀取 then 即拋錯者 +1); 以 ^\s* 錨定排除被註解掉之派發
+grep -cE "^\s*(evEmit|ctx\.emit)\('error'" src/WConverhpClient.mjs   # 總量(維護提示): 須為 13(2026-12-29 起; 其前為 11; 第十一輪 13 → 10; 2026-10-13 起計入呼叫層級之 ctx.emit, 組成為 ctx.emit 9 + evEmit 1, 見下方 2026-10-13 註; 2026-10-14 結局判定修正 → 11: 雜湊計算失敗之入口事件 +1); 裸跑不加 ^\s* 會多計註解掉之派發 —— 第十輪納入時沿用 server 指令而未驗分辨力(B 卷 §①-1.5)
 grep -cE "^\s*evEmit\('error'" src/WConverhpClient.mjs   # 擁有者鎖(2026-10-13): 須為 1, 只在 openCall 之 invalid opt.signal; 其餘一律經呼叫層級之 ctx.emit(中止後不發, 帳本 R27)
 grep -c "checkConn(" src/WConverhpServer.mjs               # 擁有者鎖: 須為 2(定義 + admit 內唯一呼叫), 路由不得直接呼叫
 grep -c "evEmit('handler'" src/WConverhpServer.mjs         # 擁有者鎖: 須為 1(只由 admit 發, 權限未通過即不發)
 grep -c "attemptFailed(" src/WConverhpClient.mjs           # 擁有者鎖: 須為 2(callApi 之重試迴圈、checkMerging 之 state:error)
 grep -c "serverError" src/WConverhpClient.mjs              # 剝註解後須為 0(已由 wrapNoRetry + attemptFailed 取代; 否則同一事實兩個擁有者); 裸跑得 2, 皆為說明其由來之註解, 權威判定在 unit-ruleSites
 ```
-**站點數:總量 server 27**(即時派發 **22** + 建構期 `evEmitDelay('error'` **4** + 監聽器出錯之通報 `ev.emit('error'` 1,見 R11)**+ client 11**(2026-10-14 +1:`sendDataSlice` 之雜湊計算失敗);**擁有者鎖 8**(server:`admit`、`readOutput`、`replyPacket`、`readControl`(2026-12-23 起;原 `failPayload`,R38);client:`attemptFailed`、各入口拒絕、`ctx.wrapProgress`(2026-10-13 起;原 `cbProgressSafe`)、`invalid state`)。權威判定在 `test/unit-ruleSites.test.mjs`(剝註解後計數)。
+**站點數:總量 server 28**(即時派發 **23** + 建構期 `evEmitDelay('error'` **4** + 監聽器出錯之通報 `ev.emit('error'` 1,見 R11)**+ client 13**(2026-10-14 +1:`sendDataSlice` 之雜湊計算失敗;2026-12-29 +2:`download` 之 `fileId` 不合格式、`downloadBrowser` 之下載網址無法組成);**擁有者鎖 8**(server:`admit`、`readOutput`、`replyPacket`、`readControl`(2026-12-23 起;原 `failPayload`,R38);client:`attemptFailed`、各入口拒絕、`ctx.wrapProgress`(2026-10-13 起;原 `cbProgressSafe`)、`invalid state`)。權威判定在 `test/unit-ruleSites.test.mjs`(剝註解後計數)。
 
 > **2026-10-13 之改寫(前端中止,R27)**:client 之 error 事件一律經「一次公開呼叫」之脈絡 `ctx.emit` 發出,中止後一律不發;唯一例外為 `openCall` 之 `invalid opt.signal`(型別錯誤時尚無中止範圍,以 `evEmit` 直接發出)。**總量 10 不變而組成改變**:新增 `invalid opt.signal` +1、`cbProgressSafe` 與 `sendDataSlice` 之包裝收斂為 `ctx.wrapProgress` 一處 −1(主控裁示原預估 10 → 11,係以收斂前之結構估算)。計數錨改為 `(evEmit|ctx.emit)('error'`(`test/unit-ruleSites.test.mjs` 之 R5)。**中止不是一次嘗試之失敗**:中止後之失敗(在途請求之 CanceledError、合併查詢之 state:error、sizeSlice mismatch、管理器路徑之 getToken error、cbProgress error)0 則;中止前已發者不收回。
 
@@ -43,6 +43,7 @@ grep -c "serverError" src/WConverhpClient.mjs              # 剝註解後須為 
 | `/main` 畸形本體 | 1 | 1 | **已套**(#26) |
 | 標頭值非法(`Return-Msg`) | n/a(改為略過該標頭, 不再是失敗) | n/a | **已套**(#25) |
 | 應用端輸出為 function / symbol | 1(`procApp`) | 1 | **已套(第十輪 A8)**:原為 0 則(execute 得 `invalid msg.output`) |
+| 應用端以 `pm.resolve` 直接交出「讀取 `then` 即拋錯」之值(已撤銷之 Proxy、`get` 陷阱拋錯之 Proxy) | 1(`procApp`) | 1 | **已套(2026-12-29)**:原由 Promise 自身拒絕,與應用端之拒絕無從分辨而為 0 則,引擎之訊息原樣回前端(R17);現於交出當下先讀一次 `then`,拋錯者以自建物件之參照識別(R29),處置同上列;`api-vanishingOutput`、`api-hostileValueProbe` A1 |
 | `/ulctr` 內部呼叫拋錯 | 1(`internal`) | 1 | **已套(第十輪 A11)**:原為 0 則且錯誤封包含伺服器路徑 |
 | `/ulctr` 之合併檔或狀態標記檔讀不到 | 1(`internal`;每次請求) | 1 | **已套(2026-12-25,R39)**:原視為不存在而 0 則;`merge-slices-get` 之應用端拒絕值仍為 0 則;`api-mergeUnreadable` |
 | 建構期:暫存資料夾無法建立 / 外部 serverHapi 路由註冊失敗 | 1 / 1(`evEmitDelay`) | 1 | **已套(第十輪 D7、A13)** |
@@ -66,10 +67,10 @@ grep -c "serverError" src/WConverhpClient.mjs              # 剝註解後須為 
 
 | 失敗種類 | 計數單位 | 則數 | 擁有者 |
 |---|---|---|---|
-| 凡一次嘗試之失敗(傳輸:連不上、逾時、413、5xx;業務:錯誤封包、`Return-Type:error`;封包解析;getToken 拋錯) | 每次嘗試 | 1 | `callApi` 重試迴圈內之 `attemptFailed`(**唯一**);事件值經 `classifyFailure` 與最終拒絕值同一算法(413 → `Payload Too Large`) |
+| 凡一次嘗試之失敗(傳輸:連不上、逾時、413、5xx;業務:錯誤封包、`Return-Type:error`;封包解析;getToken 拋錯、逾時、所得之 token 含不能放入標頭之字元) | 每次嘗試 | 1 | `callApi` 重試迴圈內之 `attemptFailed`(**唯一**);事件值經 `classifyFailure` 與最終拒絕值同一算法(413 → `Payload Too Large`) |
 | **切片送出失敗而該片已讀不到**(上傳途中檔案被刪除、清空、改動;2026-12-24) | 每次呼叫(不重試) | 1 | `callApi` 之 `attemptFailed`(同上列之唯一出口;不需重試於 `callApiCore` 之失敗處標示,R29),值為讀取之錯誤訊息。原為每次嘗試一則網路錯誤、重試至次數用盡 |
 | 合併查詢之 `state:error`(HTTP 成功、本體為終結態,不經迴圈) | 每次查詢 | 1 | `checkMerging` 呼叫同一個 `attemptFailed`(第十輪 F6 之站點;A 卷指出照字面收斂會使此格靜默退回 0 則而唯一測試不計數,故 `api-uploadMergeError` 改為計數並斷言恰一則) |
-| 入口即拒絕(`invalid opt.signal`(2026-10-13)、`invalid input for upload`、`invalid fdDownload`、`input can not be serialized`、`sizeSlice mismatch`、管理器路徑之 `getToken error`、**upload 之雜湊計算失敗(2026-10-14)**) | 每次呼叫 | 1 | 各入口(不進重試鏈);`invalid opt.signal` 以外皆經 `ctx.emit`;雜湊計算失敗之值經 `classifyFailure`(原以原始錯誤物件拒絕且 0 則:nodejs `fs.openAsBlob` 後改寫檔案 → `NotReadableError`,實測) |
+| 入口即拒絕(`invalid opt.signal`(2026-10-13)、`invalid input for upload`、`invalid fdDownload`、`invalid fileId: must be a well-formed string` 與 `invalid fileId or token: can not be encoded in a URL`(2026-12-29)、`input can not be serialized`、`sizeSlice mismatch`、管理器路徑之 `getToken error`、**upload 之雜湊計算失敗(2026-10-14)**) | 每次呼叫 | 1 | 各入口(不進重試鏈);`invalid opt.signal` 以外皆經 `ctx.emit`;雜湊計算失敗之值經 `classifyFailure`(原以原始錯誤物件拒絕且 0 則:nodejs `fs.openAsBlob` 後改寫檔案 → `NotReadableError`,實測) |
 | `cbProgress` 拋錯,或所回傳之 Promise(含 thenable)遭拒絕(2026-12-26) | 每次請求(兩者合計只報首次) | 1 | `ctx.wrapProgress`(2026-10-13 起;原為 `cbProgressSafe` 與 `sendDataSlice` 之包裝兩處手寫) |
 | 中止(`opt.signal`)之後 | — | 0 | `ctx.emit` 之閘門(R27) |
 | `invalid state` | 每次呼叫 | 1 | `execute` |
@@ -93,6 +94,7 @@ grep -c "serverError" src/WConverhpClient.mjs              # 剝註解後須為 
 | `Return-Msg` 值非法 | 略過該標頭, 回應照常 | **已套**(#25) |
 | `/main` 畸形本體 | 錯誤封包 + 一則事件 + 不觸發 execute | **已套**(#26) |
 | 封包序列化後協定鍵消失 | 協定鍵經 canonProtocolValue 正規化, 結構上不可能消失 | **已套**(#34) |
+| 應用端交出之值帶 `toJSON`,而其回傳 `undefined`、函數或 Symbol(協定鍵同樣消失) | 視同應用端回傳 `undefined`:對端收到 `null`,`execute`、`upload` 與已儲存之結果(`.ro`)一致;`toJSON` 拋錯者為 `output can not be serialized` + 一則事件;`toJSON` 之呼叫次數不變(由序列化器於取值時呼叫,`canonProtocolValue` 只包一層) | **已套(2026-12-29)**:原 `execute` 以 `invalid msg.output` 拒絕而兩端 0 則,`upload` 得 `undefined`;`api-vanishingOutput` |
 | **`/ulctr` check-total-hash 之切片檔名無法解析索引** | 原直接 `throw`(而同一函數對「fileSize 非法」卻回 `{ error }`);已改為略過該檔(與 `checkSlicesHash.mjs:43` 之 `continue` 對稱) | **已套(第九輪)** |
 | **worker 之 `{ error }` 被宣稱為 success** | `checkTotalHash` 與 `checkSlicesHash` 以**回傳 `{ error }`** 表達失敗而非拋錯,伺服器原未檢核,該物件原樣進入 `out.success` 並以 `Return-Type: success` 回應 | **已套(第九輪)**:`WConverhpServer` 之 `workerError` |
 
@@ -290,6 +292,7 @@ node tmp/probe_r8_core.mjs                                              # B 之�
 |---|---|---|
 | `startServer()`(`:1691`) | `.catch` → `evEmitDelay('error', ...)` | 已套 |
 | **`stop()` 之 `server.stop()`** | 改為 `async`,內部 `await` 並以 try 收斂,失敗走 error 事件;回傳之 promise 恆 resolve | **已套(第九輪)** |
+| **停止後仍有背景工作**(切片回應之延遲、合併) | 見 R42 | 已套(2026-12-29) |
 | **`stop()` 未等待 `startServer()`** | `startServer()` 之 promise 原被丟棄,`stop()` 於啟動未完成時呼叫即落入 hapi 之 initializing 階段而被拒 —— 實測 `new` 後立刻 `await stop()` 於 46ms 回來、發一則 `Cannot stop server while in initializing phase`,而**伺服器隨後照樣起來並持續服務**(port 可連線且回 HTTP 200);已改為保留 `pmStart` 並於 `stop()` 內先 `await` 之 | **已套(第九輪)** |
 | **暫存資料夾建立失敗**(wsemi 之 `fsCreateFolder` 以回傳 `{error}` 表達而不拋) | `evEmitDelay('error', 'create pathUploadTemp[...] error: ...')` | **已套(第十輪 D7)**:原回傳值被丟棄,建構期 0 則、之後每次上傳各自失敗 |
 | **曝露與存取控制選項有給而無效**(verifyConn、corsOrigins、useInert、pathStaticFiles;見 R26) | 解析時收進 `errsOpt`,於 `evEmitDelay` 定義後以單一迴圈逐則派發(一選項一則) | **已套(第十二輪)**:原為靜默退回最寬鬆之預設、0 則;其中 `corsOrigins: [123]`、`['*', x]` 與拋錯之 Proxy 型 verifyConn 原使建構子同步拋出,今皆不拋 |

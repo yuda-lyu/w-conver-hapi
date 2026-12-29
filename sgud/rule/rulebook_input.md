@@ -100,7 +100,7 @@ grep -hn "obj2u8arr(\|u8arr2obj(" src/*.mjs | grep -v "import \|^[0-9]*:\s*//\|^
 | 1 | `WConverhpClient.mjs:553` | decode | 伺服器回應 | **已套** |
 | 2 | `WConverhpClient.mjs:709` | encode | 呼叫端 input | **已套** |
 | 3 | `WConverhpServer.mjs:523` | encode | 套件自產字串(`responseU8aStreamWithError` 之 msg,28 個呼叫點全為字面或模板字串) | 刻意不套(此為最終退路,其自身失敗無處可退) |
-| 4 | `WConverhpServer.mjs:569` | encode | 應用端(`encodeOut`) | **已套**;後置條件已補強:協定鍵之值先經 `canonProtocolValue` 正規化(undefined/function/symbol → null),使該鍵**結構上不可能消失**(#34) |
+| 4 | `WConverhpServer.mjs:569` | encode | 應用端(`encodeOut`) | **已套**;後置條件已補強:協定鍵之值先經 `canonProtocolValue` 正規化(undefined/function/symbol → null;2026-12-29 起含 `toJSON` 之回傳值為此三種者),使該鍵**結構上不可能消失**(#34) |
 | 5 | `WConverhpServer.mjs`(`/main` 請求本體) | decode | 前端/傳輸 | **已套**(#26):解不出或非有效物件即回錯誤封包、發一則 error 事件、且**不觸發任何應用端事件**。修正前對壞封包回 `{}` 而以 `func` 為空字串觸發 execute, 最後「回報成功」 |
 | 6 | `WConverhpServer.mjs`(`/slc`) | encode | 套件自產字串(成功/失敗訊息) | 刻意不套 |
 | 7 | `WConverhpServer.mjs`(`/dwgfn`) | encode | 應用端 filename | **已套**(#34 + 第九輪補齊):改走 `encodeOut`,**且 filename 於放進封包前先以 `attempt` + `cstr` 正規化為字串基本型** |

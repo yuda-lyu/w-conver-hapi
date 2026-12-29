@@ -16,7 +16,7 @@ import mergeSlices from '../src/mergeSlices.mjs'
  *   - 拒絕當下磁碟內容逐位不變、應用端未被呼叫、未登記合併進行中; 恢復可讀後同一呼叫得正確結果, 應用端至多被呼叫 1 次
  *   - 檔案真的不存在, 或存在而不是一般檔案者, 行為同以往
  *   - 只取走到之檔: 已能判定者不再取其後各檔之狀態
- *   - .error 之內容讀不到者仍為失敗態, 只是原因為空
+ *   - .error 之內容讀不到者同為讀不到, 不以失敗終結; 取得狀態之後才被刪除者不再是失敗態, 續走其後之判定
  *   - worker 之兩處(整檔去重、切片合併)讀不到時屬拒絕方向(重傳、該次合併失敗), 不動任何檔
  *
  *   - 合併完成後於取雜湊與改名前讀不到者, 切片已刪而前端重送接不上: 就地重試(同 retryOnBusy 之次數), 用盡才以失敗終結
@@ -28,6 +28,7 @@ import mergeSlices from '../src/mergeSlices.mjs'
  *
  * 各站點 × 錯誤碼之 64 案, 與關於刪除標記、驗證途中、改名、取雜湊、合併後寫 .done 之 31 案, 於 2.1.87 之 src 皆紅; 其餘 8 案改動前即綠, 為對照(真的不存在、檔名過長、內容毀損、已被刪除)與防回歸(刻意不改之站點、只取走到之檔)。
  * 合併檔於寫 .done 之重試期間被改動之 5 案, 2.1.87 不重試而以寫入失敗終結, 紅在原因與診斷; 所擋者為「重試而不重新核對」, 其時得成功而應用端收到錯的內容。
+ * .error 之內容之 5 案於 2.1.89 之 src 皆紅(該版以 merge slices failed 終結而原因為空, 前端不再查詢)。
  * 另 3 案(內層之取狀態、合併前先核對全部切片、合併目標為資料夾)之性質由 wsemi 1.9.128 以上提供, 依已安裝之版本自動啟用。
  *
  * 觀察面: wsemi 與本套件皆以 import fs from 'fs' 取得同一單例並於呼叫時才取方法, 於此置換 fs 之五個方法(見 names)即可攔截(mocha --parallel 下每檔獨立進程, 不影響他檔)。
@@ -191,6 +192,7 @@ describe('unit-mergeUnreadable', function() {
         { act: 'get', name: '儲存之結果之內容', fn: 'readFileSync', ext: extRo, files: ['merged', 'done', 'ro'], was: '再次呼叫應用端並覆寫儲存之結果', then: (t) => ['success', `stored ${t.n}`], nApp: 0 },
         { act: 'get', name: '.error(只有失敗態)', ext: '.error', files: ['slice', 'error'], was: '回 no merge task', then: () => ['error', 'merge slices failed'], nApp: 0 },
         { act: 'get', name: '.error(與合併檔並存)', ext: '.error', files: ['merged', 'done', 'error'], was: '略過失敗態而呼叫應用端', then: () => ['error', 'merge slices failed'], nApp: 0 },
+        { act: 'get', name: '.error 之內容', fn: 'readFileSync', ext: '.error', files: ['slice', 'error'], was: '以 merge slices failed 終結而原因為空', then: () => ['error', 'merge slices failed'], nApp: 0 },
         { act: 'get', name: '合併檔(.done 在)', ext: '', files: ['merged', 'done'], was: '回 merged file already consumed', then: (t) => ['success', `app ${t.n}`], nApp: 1 },
         { act: 'get', name: '合併檔(.done 不在)', ext: '', files: ['merged'], was: '回 no merge task', then: (t) => ['success', `app ${t.n}`], nApp: 1 },
         { act: 'get', name: '.done(合併檔在)', ext: '.done', files: ['merged', 'done'], was: '重新驗證並改寫 .done', then: (t) => ['success', `app ${t.n}`], nApp: 1 },
@@ -225,14 +227,25 @@ describe('unit-mergeUnreadable', function() {
         }
     }
 
-    it('失敗態之內容讀不到: 仍為失敗態(終結), 原因為空; 檔案不變', async function() {
+    it('失敗態之內容讀得到者照舊: 回失敗態並附原因, 含內容為空者', async function() {
         let t = await mkTask(['error'])
-        let before = t.snap()
-        inj = { fn: 'readFileSync', fp: `${t.fp}.error`, n: 1, code: 'EBUSY' }
-        let r = await t.get()
-        assert.deepEqual([hit, r], [1, { state: 'error', msg: 'merge slices failed', reason: '', path: t.fp }])
-        assert.deepEqual([t.snap(), t.nApp()], [before, 0])
-        assert.equal((await t.get()).reason, `reason ${t.n}`)
+        assert.deepEqual(await t.get(), { state: 'error', msg: 'merge slices failed', reason: `reason ${t.n}`, path: t.fp })
+        fs.writeFileSync(`${t.fp}.error`, '')
+        assert.deepEqual(await t.get(), { state: 'error', msg: 'merge slices failed', reason: '', path: t.fp })
+        assert.equal(t.nApp(), 0)
+    })
+
+    it('失敗態於取得狀態之後才被刪除(ENOENT, 他方重新合併): 不再是失敗態, 依其餘各檔判定', async function() {
+        for (let [files, want, nApp] of [
+            [['merged', 'done', 'error'], (t) => ['success', `app ${t.n}`], 1],
+            [['error'], () => ['error', 'no merge task'], 0],
+        ]) {
+            let t = await mkTask(files)
+            hit = 0
+            inj = { fn: 'readFileSync', fp: `${t.fp}.error`, n: 1, code: 'ENOENT' }
+            let r = await t.get()
+            assert.deepEqual([hit, r.state, r.msg, t.nApp()], [1, ...want(t), nApp])
+        }
     })
 
     it('儲存之結果於取得狀態之後才被刪除(ENOENT): 為未儲存, 記錄一則並消費一次', async function() {

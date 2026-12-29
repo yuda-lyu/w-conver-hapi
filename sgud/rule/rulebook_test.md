@@ -79,7 +79,7 @@ npx mocha test/unit-ports.test.mjs        # 12 案全綠
 站點全集之人工盤點(規格 §5 第 1 項):Grep 工具搜 `localhost:|127\.0\.0\.1:`(目錄 `test/`),命中須全為 `${...}` 衍生(`portOf`/`reserved.*`/實際監聽埠),唯一數字站點為 `unit-ports` 自身之說明。
 `unit-ports` 各案:①登記表(名稱不重複、個數為正整數、每個登記名稱都有測試檔)②`portOf` 對未登記名稱與越界索引拋錯 ③同一行程內不同檔/索引之埠互異、同檔同索引回同一個 ④**埠由作業系統配發**:前一個模組實例的埠仍被占用時,後一個模組實例取得之埠不與之重疊且可綁定(固定編號做不到;以行為證明,不斷言「落在某範圍」,故與作業系統無關)⑤`reserved.closed` 無人監聽、行程內穩定、另一實例於其被占用時取得不同者 ⑥`allocFree` 互異且可綁定、非法 count 拋錯 ⑦認領登錄(已被存活行程認領之埠不得再發;持有者已結束可回收;腳本模式之持有者為父行程)⑧每個會啟動伺服器之測試檔都已登記 ⑨**測試檔不得手寫 port 字面值**(名稱含 port 之賦值、`//任意主機:`、`localhost:`/`127.0.0.1:`/`0.0.0.0:`/`[::1]:` 後綴、`listen`/`connect` 第一引數;允許 1 與 70000,`listen(0` 亦允許但 `port: 0` 不允許;且不得在 `reserved.packageDefault` 上連線或監聽)⑩`ports.mjs` 自身無疑似固定埠之數字字面值。⑨⑩是關鍵 —— 前面只證明「機制是對的」,這兩條才防止有人繞過機制。
 
-**站點數(2026-12-25):81 個登記檔(`alloc`)/ 139 個 port(皆由作業系統配發,無固定號碼)+ 保留值 4 個(8080 期望值、1、70000 不可綁定、`closed` 動態)** —— 登記檔含 2026-10-13 新增之 `api-clientAbort`(3)、`api-hostLifecycle`(1)、`e2e-abort`(1);第十二輪新增之 `api-uploadNoListener`(3)、`api-optionsFailClosed`(13)、`api-abortDuringAdmit`(1;2026-12-23 起 2)。2026-11-05 起表序不再有意義(不再自 8300 連續配發),新增測試檔於 `alloc` 任意處加一行即可
+**站點數(2026-12-29):85 個登記檔(`alloc`)/ 151 個 port(皆由作業系統配發,無固定號碼)+ 保留值 4 個(8080 期望值、1、70000 不可綁定、`closed` 動態)** —— 登記檔含 2026-10-13 新增之 `api-clientAbort`(3)、`api-hostLifecycle`(1)、`e2e-abort`(1);第十二輪新增之 `api-uploadNoListener`(3)、`api-optionsFailClosed`(13)、`api-abortDuringAdmit`(1;2026-12-23 起 2)。2026-11-05 起表序不再有意義(不再自 8300 連續配發),新增測試檔於 `alloc` 任意處加一行即可
 
 > **第五條之判準須精確**:初版以 `\b8\d{3}\b|\b9\d{3}\b` 掃全檔,把 `timeout: 8000`、`pollUntilSettled(q, 8000, h)` 等**非 port 之數值**全部誤報(20 處)。誤報會使本條淪為雜訊而被繞過,故收窄為只認 port 之語法位置:`port 變數之賦值` / `物件之 port 鍵` / `localhost:` 與 `127.0.0.1:` 之後綴。
 
@@ -103,7 +103,7 @@ ls test/tools/                                                # 須為 16: 軸 a
 ```
 機械化保護:`test/unit-ports.test.mjs` 之末兩條(`test 根目錄只得放測試檔`、`測試檔一律以 api- / unit- / e2e- 前綴標明層級`)。
 
-**站點數(2026-12-26):test 根目錄 102 個測試檔 / `test/tools/` 16 個共用檔**(資產目錄 `test/pics/`、`test/_tmp/` 不在此列;2026-10-13 +5:`api-clientAbort`、`api-hostLifecycle`、`e2e-abort`、`unit-abortScope`、`unit-hostSideEffects`;第十二輪 +3:`api-uploadNoListener`、`api-optionsFailClosed`、`api-abortDuringAdmit`)
+**站點數(2026-12-29):test 根目錄 108 個測試檔 / `test/tools/` 16 個共用檔**(2026-12-29 +7 −1:`api-clientInput`、`api-serverStop`、`api-staticUploadTemp`、`api-vanishingOutput`、`unit-encodeStrict`、`unit-isSafeId`、`unit-mergeTwoCopies`,刪 `unit-probeReadable`;資產目錄 `test/pics/`、`test/_tmp/` 不在此列;2026-10-13 +5:`api-clientAbort`、`api-hostLifecycle`、`e2e-abort`、`unit-abortScope`、`unit-hostSideEffects`;第十二輪 +3:`api-uploadNoListener`、`api-optionsFailClosed`、`api-abortDuringAdmit`)
 
 > 搬移之連動:54 個測試檔之 import 前綴改為 `./tools/`;`e2e-setup` 自身之 `../src/` 改為 `../../src/`、`projRoot` 之 `..` 改為 `.., ..`;`unit-ports` 之掃描範圍改為「test 根目錄 + tools」—— 只掃根目錄會讓「有人在 fixture 裡寫死 port」整個掉出視野。
 
@@ -275,7 +275,7 @@ e2e 檔共 5:`e2e-abort`、`e2e-consoleNoValues`、`e2e-download`、`e2e-execute
 
 | 改動範圍 | 須跑之 e2e |
 |---|---|
-| `src/WConverhpClient.mjs`,或被其打包之模組(`isCallbackFun`、`encodeStrict`、`probeReadable`、`retryDelay`、`abortScope`、`sanitizeFilename`、`retryOnBusy`) | 全部 5 檔 |
+| `src/WConverhpClient.mjs`,或被其打包之模組(`isCallbackFun`、`encodeStrict`、`retryDelay`、`abortScope`、`sanitizeFilename`、`retryOnBusy`) | 全部 5 檔 |
 | `src/WConverhpServer.mjs`(伺服端核心) | 全部 5 檔 |
 | `src/managerMergeSlices.mjs`、`src/hashFile.mjs`、`checkTotalHash`／`checkSlicesHash`／`mergeSlices`(`.mjs` 與 `.wk.umd.js`) | `e2e-upload`、`e2e-abort` |
 | `test/tools/e2e-setup.mjs`、`test/tools/ports.mjs`、相依升版、`toolg/` 建置設定 | 全部 5 檔 |

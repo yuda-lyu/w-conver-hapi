@@ -19,6 +19,7 @@ import u8arr2obj from 'wsemi/src/u8arr2obj.mjs'
 import isSafeId from './isSafeId.mjs'
 import retryOnBusy from './retryOnBusy.mjs'
 import hashFile from './hashFile.mjs'
+import canonProtocolValue from './canonProtocolValue.mjs'
 import encodeStrict from './encodeStrict.mjs'
 // import mergeSlices from './mergeSlices.mjs'
 import mergeSlices from './mergeSlices.wk.umd.js'
@@ -59,7 +60,13 @@ let diagOf = (opt) => {
 }
 
 //merging, 合併或驗證進行中之合併檔路徑集合(記憶體內), 供 qPush 避免重入、qGet 回 merging; 以路徑為鍵使同行程內多個伺服器實例(不同 pathUploadTemp)互不影響
-let merging = new Set()
+//掛於 globalThis 而為行程共用: 同一行程可載入本套件兩份(不同版本, 或原始碼與打包檔並存), 各持一份集合而共用同一暫存夾時, 兩者互不知情而同時合併同一檔, 互刪切片與暫存檔而皆以失敗告終
+//只涵蓋同一行程(同一全域); 多個行程或 worker 執行緒不得共用同一暫存夾(見 WConverhpServer 之 opt.pathUploadTemp)
+let keyMerging = Symbol.for('w-conver-hapi.merging.v1')
+if (!(globalThis[keyMerging] instanceof Set)) {
+    globalThis[keyMerging] = new Set()
+}
+let merging = globalThis[keyMerging]
 
 //consuming, 消費進行中之隊列 → promise, 使同一隊列之併發查詢(client 逾時重送而前一請求仍在應用端處理中)共用同一次應用端呼叫, 不多重觸發
 //鍵為本隊列結果檔之絕對路徑(ps.fpr, 含 pathUploadTemp、fileHash 與隊列段), 使同行程內多個伺服器實例(不同 pathUploadTemp)互不共用:
@@ -203,9 +210,9 @@ let readStored = (ps, funLog) => {
     }
 }
 
-//consume, S2 之消費: 同一 queueId 併發共用同一次呼叫; 應用端結果 undefined 正規化為 null(序列化無法表達 undefined, 首次回應與重送回應須一致);
+//consume, S2 之消費: 同一 queueId 併發共用同一次呼叫; 應用端結果序列化後會消失者(undefined 等, 見 canonProtocolValue)正規化為 null(首次回應與重送回應須一致);
 //成功即儲存, 儲存失敗只記錄(應用端已處理, 仍回 success; 之後重送會再呼叫應用端); 應用端拒絕原樣向外拋, 不儲存
-//undefined 之正規化伺服器端之 procApp 亦已做; 此處保留為本模組之儲存不變式(readStored 要求自有 ro 鍵), 不依賴注入之 funConsume 做過
+//該正規化伺服器端之 procApp 亦已做; 此處保留為本模組之儲存不變式(readStored 要求自有 ro 鍵), 不依賴注入之 funConsume 做過
 let consume = (ps, funConsume, funLog) => {
     let key = ps.fpr //見 consuming 之說明: 含暫存夾之絕對路徑, 跨實例不共用
     let pm = consuming.get(key)
@@ -217,7 +224,7 @@ let consume = (ps, funConsume, funLog) => {
             return funConsume(ps.fp)
         })
         .then((ro) => {
-            ro = (ro === undefined) ? null : ro
+            ro = canonProtocolValue(ro)
             try {
 
                 //check, 應用端結果須能序列化才可儲存: 不能者(如含BigInt或循環參照)寬鬆模式會落地成解不出ro鍵之空封包,
@@ -253,7 +260,7 @@ let consume = (ps, funConsume, funLog) => {
     return pm
 }
 
-//qPush, opt.diag 為診斷輸出出口(見 diagDefault)
+//qPush, opt.diag 為診斷輸出出口(見 diagDefault); opt.isStopping 為()=>Boolean, 回 true 者不啟動新合併而以固定訊息拒絕; opt.onMerge 為(pm)=>{}, 啟動合併時以其結束即 resolve 之 Promise 呼叫
 let qPush = async(fileHash, chunkTotal, pathUploadTemp, opt = {}) => {
 
     //dg
@@ -295,13 +302,29 @@ let qPush = async(fileHash, chunkTotal, pathUploadTemp, opt = {}) => {
     //  (實測 tmp/probe_r10_crash.mjs: 134217728 bytes 之檔交出 3342336 bytes)
     //why .error: 否則本次重新合併會被舊的失敗態誤判
     //merging, 於刪除前即登記(刪除遇占用時為非同步等待), 使期間之重複push亦被擋下、查詢回 merging; 刪不掉者不合併, 解除登記後以例外交由前端重送 push
+    //isStopping, 伺服器停止中不啟動新合併(帳本 R42): 須於同一同步段內判定與登記, 使停止者不是看到已登記之合併, 就是合併未啟動
+    if (isfun(get(opt, 'isStopping')) && opt.isStopping()) {
+        throw new Error('server is stopping')
+    }
+
+    //fin, 合併結束: 解除登記並通知等候者(onMerge 收到之 Promise)
+    let fin = null
+    let pmMerge = new Promise((resolve) => {
+        fin = () => {
+            merging.delete(ps.fp)
+            resolve()
+        }
+    })
     merging.add(ps.fp)
+    if (isfun(get(opt, 'onMerge'))) {
+        opt.onMerge(pmMerge)
+    }
     try {
         await removeStateFile(ps.fpd)
         await removeStateFile(ps.fpe)
     }
     catch (err) {
-        merging.delete(ps.fp)
+        fin()
         throw err
     }
 
@@ -353,7 +376,7 @@ let qPush = async(fileHash, chunkTotal, pathUploadTemp, opt = {}) => {
 
             })
             .finally(() => {
-                merging.delete(ps.fp) //合併結束(不論成敗)才解除, 期間之重複push皆為no-op; 成功者之後由驗證相符擋, 失敗者之後由.error路徑重新合併
+                fin() //合併結束(不論成敗)才解除, 期間之重複push皆為no-op; 成功者之後由驗證相符擋, 失敗者之後由.error路徑重新合併
             })
     }, 1)
 
@@ -421,16 +444,22 @@ let qGet = async(id, pathUploadTemp, opt = {}) => {
 
     //S5, 合併失敗態, 先於成功態判定: 有失敗態即回error並附原因, 讓前端能終止輪詢
     if (hasFile(ps.fpe)) {
-        let msg = ''
+        let msg = null //null 為取得狀態之後檔案已被他方刪除, 不再是失敗態, 續走其後之判定
         try {
             msg = fs.readFileSync(ps.fpe, 'utf8')
         }
-        catch (e) {}
-        return {
-            state: 'error',
-            msg: 'merge slices failed', //不含路徑與底層細節(底層訊息含伺服器絕對路徑), 細節置於reason供伺服器端以error事件通知應用端
-            reason: msg,
-            path: ps.fp,
+        catch (e) {
+            if (get(e, 'code') !== 'ENOENT') {
+                chkFsResult({ error: e }, msgUnreadable) //讀不到(占用、權限等)者不終結: 終結即使前端放棄, 而失敗原因亦無從通知應用端; 由前端再查(帳本 R39)
+            }
+        }
+        if (msg !== null) {
+            return {
+                state: 'error',
+                msg: 'merge slices failed', //不含路徑與底層細節(底層訊息含伺服器絕對路徑), 細節置於reason供伺服器端以error事件通知應用端
+                reason: msg,
+                path: ps.fp,
+            }
         }
     }
 
@@ -491,7 +520,7 @@ let qGet = async(id, pathUploadTemp, opt = {}) => {
 }
 
 //r, 本模組對路由層提供之兩個入口(皆由 WConverhpServer 之 /ulctr 使用)
-//  push(fileHash, chunkTotal, pathUploadTemp, opt)  受理一次合併: 回傳 queueId; 合併於脫勾後進行, 本函數不等它完成; opt.diag 為診斷輸出出口(見 diagDefault)
+//  push(fileHash, chunkTotal, pathUploadTemp, opt)  受理一次合併: 回傳 queueId; 合併於脫勾後進行, 本函數不等它完成(要等者用 opt.onMerge); opt 見 qPush
 //  get(id, pathUploadTemp, opt)                查詢該 queueId 之狀態並於就緒時消費: 回 { state, msg, path },
 //                                              state 為 success / merging / error, 判定順序見本檔開頭之狀態表
 //  兩者於狀態或合併檔讀不到時皆以固定訊息(不含路徑, 系統錯誤碼於 code)之 Error 拒絕, 狀態檔刪不掉或寫不進去者另以附路徑之訊息拒絕; get 另以應用端之拒絕值原樣拒絕, 呼叫端須自行分辨兩者

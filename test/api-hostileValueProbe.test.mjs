@@ -223,17 +223,15 @@ describe('api-hostileValueProbe', function() {
         })
         let all = { ...shapes, 'ownKeys 陷阱拋錯之 Proxy': mkOwnKeys }
 
-        //頂層之兩種先於序列化即定案之既有語意(與 wsemi 版本無關; 差分探測舊版 1.9.68 與現版逐格相同, 非本規則之範圍, 於此明列以免誤判為缺口):
-        //  resolve 頂層 + 讀 then 即拋錯者(已撤銷之 Proxy、get 陷阱拋錯之 Proxy): Promise 之 resolve 程序自身讀 then 而以該 TypeError 拒絕 → 錯誤封包(內容為該錯誤之文字), 不經序列化
-        //  reject 頂層 + 函數型別者(含已撤銷之函數 Proxy, typeof 為 function): canonProtocolValue 正規化為 null(帳本 R6 之協定鍵正規化)
-        let nativeReject = ['已撤銷之 Proxy', '已撤銷之函數 Proxy', 'get 陷阱拋錯之 Proxy']
+        //resolve 頂層 + 讀 then 即拋錯者(已撤銷之 Proxy、get 陷阱拋錯之 Proxy): Promise 之 resolve 程序自身讀 then 即以原生 TypeError 拒絕而與應用端之拒絕無從區分(修正前 0 則事件),
+        //  故交給 Promise 之前先讀一次 then, 拋錯者與其餘不可讀值同一處置(固定訊息 + 恰一則)
+        //reject 頂層 + 函數型別者(含已撤銷之函數 Proxy, typeof 為 function)為既有語意: canonProtocolValue 正規化為 null(帳本 R6 之協定鍵正規化), 屬應用端拒絕本身, 0 則
 
         for (let [sk, f] of Object.entries(all)) {
             for (let mode of ['resolve', 'reject']) {
                 for (let nest of [false, true]) {
-                    let bNative = mode === 'resolve' && !nest && nativeReject.includes(sk)
                     let bFunNull = mode === 'reject' && !nest && sk === '已撤銷之函數 Proxy'
-                    let title = bNative ? '(既有語意: Promise 之 resolve 程序讀 then 即拋錯 → 錯誤封包, 不經序列化)' : (bFunNull ? '(既有語意: 函數型別之拒絕值正規化為 null)' : '')
+                    let title = bFunNull ? '(既有語意: 函數型別之拒絕值正規化為 null)' : ''
                     it(`${mode} / ${nest ? '巢狀於物件內' : '頂層'} / ${sk}${title}`, async function() {
                         this.timeout(20000)
                         st.exec = (func, input, pm) => {
@@ -249,10 +247,6 @@ describe('api-hostileValueProbe', function() {
                         let tag = JSON.stringify({ status: r.status, returnType: r.returnType, msg: r.data.msg, errs: r.errs })
                         assert.strict.deepEqual(r.status, 200, tag)
                         assert.strict.deepEqual(r.returnType, 'error', tag) //不得宣稱成功
-                        if (bNative) {
-                            assert.strict.deepEqual(typeof r.data.msg.error === 'string' && r.data.msg.error.length > 0, true, tag)
-                            return
-                        }
                         if (bFunNull) {
                             assert.strict.deepEqual(r.data.msg.error, null, tag)
                             return
@@ -294,10 +288,6 @@ describe('api-hostileValueProbe', function() {
 
         for (let sk of shapeKeys) {
             for (let nest of [false, true]) {
-                //頂層 resolve 且讀 then 即拋錯者(已撤銷之 Proxy、get 陷阱拋錯之 Proxy)為 Promise 之 resolve 程序自身之拒絕(既有語意, 見 A1), 該次嘗試之事件為原生錯誤之文字而非 output can not be serialized, 不屬本規則; 只測巢狀
-                if (!nest && sk !== '拋錯之 Symbol.toStringTag') {
-                    continue
-                }
                 it(`${nest ? '巢狀' : '頂層'} / ${sk}`, async function() {
                     this.timeout(60000)
                     let n = 0
@@ -443,7 +433,7 @@ describe('api-hostileValueProbe', function() {
             })
         }
 
-        //前端: url 除外(無效即退預設 localhost:8080, 不可於測試中打到該埠), 其餘選項之預設皆可連到本檔之伺服器
+        //前端: url 除外(給了而無效即於建構時拋錯, 見下一案), 其餘選項之預設皆可連到本檔之伺服器
         for (let name of ['apiName', 'getToken', 'tokenType', 'sizeSlice', 'timeout', 'retryMain', 'retryUpload', 'retryDownload', 'onTrace']) {
             for (let [sk, f] of Object.entries(optShapes)) {
                 it(`前端 ${name} / ${sk}: 建構不拋錯且 execute 照常成功(無效值取預設)`, async function() {
@@ -456,9 +446,16 @@ describe('api-hostileValueProbe', function() {
             }
         }
 
-        it('前端 url / 各形狀: 建構不拋錯(不發請求)', function() {
+        it('前端 url / 各形狀: 給了而無效, 建構即以固定訊息拋錯(不含所給之值, 亦非讀取該值之原生錯誤)', function() {
             for (let [sk, f] of Object.entries(optShapes)) {
-                assert.doesNotThrow(() => new WConverhpClient({ url: f() }), sk)
+                let e = null
+                try {
+                    new WConverhpClient({ url: f() })
+                }
+                catch (err) {
+                    e = err
+                }
+                assert.strict.deepEqual(e?.message, 'invalid opt.url: must be an http: or https: URL string without a query or fragment', sk)
             }
         })
 

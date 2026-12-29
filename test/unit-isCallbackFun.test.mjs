@@ -1,7 +1,5 @@
 import assert from 'assert'
-import chkReadable from 'wsemi/src/chkReadable.mjs'
 import isCallbackFun from '../src/isCallbackFun.mjs'
-import probeReadable from '../src/probeReadable.mjs'
 import funShapes from './tools/funShapes.mjs'
 
 let { usable, unusable } = funShapes
@@ -64,14 +62,6 @@ describe('unit-isCallbackFun', function() {
     it('class 與 sync generator 函數: 本輪不改其處置(改版前後皆為函數, 帳本 R36)', function() {
         assert.ok(isCallbackFun(class A {}) === true)
         assert.ok(isCallbackFun(function * () {}) === true)
-    })
-
-    it('可讀性之判定與本套件之探針(淺探)一致: 全部形狀之 chkReadable 與 probeReadable 同判可讀與否(帳本 R32、R36)', function() {
-        for (let [name, make] of Object.entries({ ...usable, ...unusable })) {
-            let a = chkReadable(make('x').v) === ''
-            let b = probeReadable(make('x').v, { deep: false }) === ''
-            assert.strict.deepEqual(a, b, name)
-        }
     })
 
 })

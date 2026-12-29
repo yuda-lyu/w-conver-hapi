@@ -23,7 +23,7 @@
 
 **狀態:第十輪新立並於同輪修正(2026-09-11);2026-12-25 規則①增列「核對與寫入之間有等待者,須重新核對」並套用於 `.done` 之重試;缺口 0,另有已知曝險 3 處(改名之等待、核對之讀取途中、標記寫成之後),見站點表**
 
-**規則**:凡以一個標記檔證明「某內容已完成」者(本套件為合併佇列之 `.done`),須同時滿足:①**寫入標記前核對內容**(雜湊 = fileHash),**核對後隨即寫入**——兩者之間有等待者(遇占用而重試),等待之後須重新核對才可寫入;②**標記之寫入者只在單一模組**;③**新一代寫入內容之前,舊標記先失效**,且須確認真的刪掉了;④正式名之內容只由「暫存名寫完 → 核對 → rename」產生。不變式:**`.done` 存在 ⇒ 合併檔之雜湊 = fileHash**。
+**規則**:凡以一個標記檔證明「某內容已完成」者(本套件為合併佇列之 `.done`),須同時滿足:①**寫入標記前核對內容**(雜湊 = fileHash),**核對後隨即寫入**——兩者之間有等待者(遇占用而重試),等待之後須重新核對才可寫入;②**標記之寫入者只在單一模組**;③**新一代寫入內容之前,舊標記先失效**,且須確認真的刪掉了;④正式名之內容只由「暫存名寫完 → 核對 → rename」產生;⑤「合併或驗證進行中」之登記(`merging`)為**行程共用**(掛於 `globalThis` 之 `Symbol.for('w-conver-hapi.merging.v1')`),不放模組變數:同一行程載入本套件兩份(不同版本,或原始碼與建置檔並用)而共用同一暫存夾時,兩份須看得見彼此之登記。跨行程不加鎖,以文件規定一個暫存夾只供一個行程之一個伺服器使用。登記之內容改變格式時須換鍵名之版號。不變式:**`.done` 存在 ⇒ 合併檔之雜湊 = fileHash**。
 
 **why(第十輪 D1,本輪最嚴重之缺陷)**:原本 `.done` 由 worker 合併完即寫(不核對),且新一代合併不清除舊 `.done`。實測(`tmp/probe_r10_crash.mjs`,序列式:S4 → 補切片 → push → 合併途中殺行程 → 重啟 → 查詢):**134217728 bytes 之檔以 success 交出 3342336 bytes**;補傳切片重推亦被 qPush 判為已完成而 no-op —— **此後該檔每次上傳皆交出同一個殘檔**。另兩個觸發:用戶端送出錯誤內容(ArrayBuffer 只送 1 byte,D2)、同檔並發時他請求以寫入模式重開切片而截斷(A 卷實測交出 12574654/16764871 bytes)。
 同一個「此檔即 fileHash」之宣稱,去重路徑(`checkTotalHash`)與中止復原(`verifyMerged`)皆核對,**唯獨一般合併不核對**;對標 S3 CompleteMultipartUpload、GCS resumable finalize、tus Checksum 皆於完成時核對,git/cacache 以暫存名 + rename 使正式名只指向就緒內容。
@@ -51,10 +51,11 @@ grep -c "streamWrite.writableFinished" src/WConverhpServer.mjs         # 須為 
 | `verifyMerged`(S7、及 qPush 遇「合併檔 + `.done` 並存」) | 以 `verifyAndMark` 核對並登記合併中;驗證相符才寫 `.done`;不符寫 `.error`;驗證本身出錯者(合併檔讀不到、`.done` 寫不進去)不寫 `.error`、不重新合併、不回終結狀態,以例外交由前端重送 push 或查詢(R39);驗證途中合併檔被移走者為不存在。**已知曝險**:核對之讀取途中(長度為讀完整檔之時間),已讀過之部分被他方改動者不察覺;為先核對後寫入之固有限制,凡經 `verifyAndMark` 者皆同(含上列 `.done` 之重試) | **已套**(qPush 之 `.done` 並存分支為第十輪新增:原直接 no-op) |
 | 新一代合併之前(qPush) | 先登記 `merging`,再以 `removeStateFile` 刪 `.done` 與 `.error`(遇占用以計時器重試,R37),刪不掉即解除登記並拋出、不合併。刪除等待期間舊 `.error` 仍在,故 `qGet` 之 S1(`merging` 判定)須先於 S5(`.error`),否則以上一代之失敗回答本代之查詢 | **已套(第十輪 F1、A17;2026-12-22 改非同步)** |
 | qGet 之 S2 | 信任 `.done`(不變式由寫入端守住) | 刻意不加驗證:A 卷模擬 RAV 使三條既有測試紅,且不變式成立時為重複成本。`.done` 寫成之後、消費之前合併檔才被他方改動者,因此不察覺(**已知曝險**) |
+| `merging` 登記(2026-12-29) | 行程共用之 `Set`(規則⑤),存於 `globalThis` 之 `Symbol.for('w-conver-hapi.merging.v1')`,為伺服器端引用時唯一新增之全域鍵(`unit-hostSideEffects` K2 只容許此鍵,前端與 worker 產物不得有);改前為模組變數,兩份各持一份而同時合併同一檔,互刪對方之切片與暫存檔,兩者皆以 `merge slices failed` 告終 | **已套** |
 
 **被排除之做法(附理由)**:只刪殘留 `.done` 而不改為暫存名(即第十輪原規劃 R-A 之字面)—— A、B 兩卷各自模擬證實 E2/E4 兩格仍 success 交出殘檔(刪除位於 qPush 之早返之後);合併時邊寫邊算雜湊以省二次讀 —— 須自行重寫 wsemi 之 `fsMergeFilesCore`,而實測二次讀之增量僅 13–20%(1GB +539ms)。
 
-**機械化保護**:`test/unit-mergeGeneration.test.mjs`(新一代合併之 push 回傳當下舊 `.done` 須已不存在;修正前 1 failing)、`test/api-uploadMergeIntegrity.test.mjs`(切片雜湊不符須以失敗終結、不寫 `.done`、不呼叫應用端;修正前 1 failing)、`test/unit-workerBundles.test.mjs` 之 mergeSlices 差分(worker 不寫 `.done`)、`test/unit-mergeUnreadable.test.mjs` 與 `test/api-mergeUnreadable.test.mjs`(寫 `.done` 之重試期間合併檔被改動、截短、移走、讀不到;首次不重算;真前端得 `merge slices failed`、應用端 0 次,再次上傳即得正確結果)、`test/unit-ruleSites.test.mjs` 之 R18(寫入者、核對與寫入之順序、雜湊相符之次行即寫 `.done`)。
+**機械化保護**:`test/unit-mergeGeneration.test.mjs`(新一代合併之 push 回傳當下舊 `.done` 須已不存在;修正前 1 failing)、`test/api-uploadMergeIntegrity.test.mjs`(切片雜湊不符須以失敗終結、不寫 `.done`、不呼叫應用端;修正前 1 failing)、`test/unit-workerBundles.test.mjs` 之 mergeSlices 差分(worker 不寫 `.done`)、`test/unit-mergeUnreadable.test.mjs` 與 `test/api-mergeUnreadable.test.mjs`(寫 `.done` 之重試期間合併檔被改動、截短、移走、讀不到;首次不重算;真前端得 `merge slices failed`、應用端 0 次,再次上傳即得正確結果)、`test/unit-ruleSites.test.mjs` 之 R18(寫入者、核對與寫入之順序、雜湊相符之次行即寫 `.done`)、`test/unit-mergeTwoCopies.test.mjs`(同一行程兩份模組共用一夾同時合併同一檔)。
 
 > **本條測試之設計教訓**:最初以探針直接造出「殘檔 + 舊 `.done`」之靜態狀態來寫測試 —— 但修正後該狀態**本應不可達**(開始合併之 push 已先刪 `.done`),拿它當測試會使修正後仍紅、而且測到的是錯的東西。改為驗「使該狀態不可達之不變式有被維持」,真正之中止則以子行程序列式驗收(見 `sgud/exp/experience.md`)。
 
@@ -105,7 +106,7 @@ grep -n '"wsemi"' package.json      # 下限不得低於 ^1.9.88
 ```bash
 rg -n "isCallbackFun\(" src --glob "*.mjs"   # 呼叫 4(client 之 getToken、wrapProgress 之 cb、onTrace; server 之 verifyConn)+ 定義 1
 rg -n "getTrace\(opt\)" src --glob "*.mjs"    # 須為空
-rg -n "\bisfun\(" src --glob "*.mjs"         # 程式碼行: client 1、server 4、managerMergeSlices 3、isCallbackFun 1、retryOnBusy 1(unit-ruleSites R36 以各檔數釘住; 註解內之字樣不計)
+rg -n "\bisfun\(" src --glob "*.mjs"         # 程式碼行: client 1、server 4、managerMergeSlices 5(2026-12-29 +2: isStopping、onMerge)、isCallbackFun 1、retryOnBusy 1(unit-ruleSites R36 以各檔數釘住; 註解內之字樣不計)
 ```
 
 **站點表**
@@ -116,12 +117,12 @@ rg -n "\bisfun\(" src --glob "*.mjs"         # 程式碼行: client 1、server 4
 | client `getToken` | 使用端建構選項 | `isCallbackFun` | 預設 `()=>''` | `api-callbackOptions` S1、`api-hostileValueProbe` |
 | client `ctx.wrapProgress` 之 `cb`(三個公開方法之 `cbProgress`) | 呼叫端 | `isCallbackFun` | 視為未給(可用者之拋錯與回傳之拒絕見 R13) | `api-callbackOptions` S2、`api-hostileValueProbe` |
 | client `opt.onTrace` | 使用端建構選項 | `isCallbackFun`,可用者以 `getTrace({ onTrace })` | 不通知(`trace` 為 null) | `api-callbackOptions` S5、`api-clientTrace` |
-| server `hasPipe` | 應用端 `streamRead.pipe` | `probeReadable` + `isfun` | `null` → `invalid streamRead` | `api-hostileValueProbe` A5、`api-callbackOptions` S4 |
+| server `hasPipe` | 應用端 `streamRead.pipe` | `chkReadable` + `isfun` | `null` → `invalid streamRead` | `api-hostileValueProbe` A5、`api-callbackOptions` S4 |
 | server `destroyStreamRead` | 應用端 `streamRead.destroy` | `isStreamRead`(或已確認為 Node 串流)+ `callStreamRead`:`chkReadable(f)` + `isfun(f)`,呼叫 `f` 本身 | 不銷毀 | `api-callbackOptions` S4、`api-downloadStreamFail` |
 | server `holdStreamRead` | 應用端 `streamRead.on` | `callStreamRead`:同上 | 改以 `EventEmitter` 之 `on` 掛上(R40 規則 4) | `api-downloadStreamFail` |
-| client `drainResponse`、server `responseU8aStreamWithError`／`procApp`、`managerMergeSlices` 三處、`retryOnBusy` | axios 回應、套件自傳、平台計時器之 `unref` | `isfun` | — | 不屬本條(規則 6 ④) |
+| client `drainResponse`、server `responseU8aStreamWithError`／`procApp`、`managerMergeSlices` 五處、`retryOnBusy` | axios 回應、套件自傳、平台計時器之 `unref` | `isfun` | — | 不屬本條(規則 6 ④) |
 
-**可讀性之判定來源**:本條用 wsemi `chkReadable`(淺探),與本套件 `probeReadable` 之淺探同義(`unit-isCallbackFun` 對全部形狀鎖兩者一致)。`probeReadable` 是否收斂為 `chkReadable` 列 `sgud/feedback/feedback.md`。
+**可讀性之判定來源**:本條與 R32 皆用 wsemi `chkReadable`(2026-12-29 起本套件不另有探針)。
 
 **分辨力**(2026-12-03):修前(改前 src + wsemi 1.9.96)`api-callbackOptions` 75 案 42 紅;改前 src + wsemi 1.9.95 跑同一檔為 60 綠 15 紅,紅者為「只壞 `has` 陷阱／偽標籤之函數」作為四種回呼(12 案)、「async generator／`has` 陷阱函數作為 `pipe`」(2 案)與「`destroy` 只讀一次」(1 案)——即本輪相對上一版行為之差異全集(依本檔所列之形狀);修後全綠。變異 17／17 殺死(`isCallbackFun` 之 `chkReadable` 與第二次讀取之 `try/catch` 互為備援:單拿前者只被「讀到第二次」之前提斷言殺死,成對移除則 27 案紅)。
 
@@ -177,7 +178,7 @@ grep -nE "fsDeleteFile\(|'(EPERM|EBUSY|EACCES|EMFILE|ENFILE)'" src/*.mjs        
 
 ### R39 讀不到狀態不等於不存在:以檔案有無決定後續者,讀不到即失敗(2026-12-25)
 
-**狀態:2026-12-25 新立並套用(需求出處:跨套件盤查〔檔案狀態之判定〕)。站點 27:已改 13、刻意不改 14,逐處見下二表。尚依賴外部者二項**:
+**狀態:2026-12-25 新立並套用(需求出處:跨套件盤查〔檔案狀態之判定〕)。站點 27:已改 14、刻意不改 13(2026-12-29 `.error` 之內容由不改移入已改),逐處見下二表。尚依賴外部者二項**:
 - **內層之取狀態**(wsemi 之函數於本套件取得狀態之後自行再取者):
     - 改名(`fsRenameFileSafe`)與取雜湊(`fsGetFileXxHash`)2 處在 `retryOnBusy` 之內。wsemi 1.9.127 以前對讀不到者只回文字而沒有錯誤碼,本套件無從分辨可否重試,該次即失敗;1.9.128 起帶錯誤碼,由既有之重試涵蓋。
     - 合併切片(`fsMergeFiles`)**不重試**:切片讀不到一次,該次合併即以 `merge slices failed` 結束。1.9.128 起於併入任何切片之前先核對全部切片,此時失敗者切片皆在,再次上傳不須重傳切片;1.9.127 以前沒有此核對。
@@ -187,7 +188,7 @@ grep -nE "fsDeleteFile\(|'(EPERM|EBUSY|EACCES|EMFILE|ENFILE)'" src/*.mjs        
 
 **規則**
 1. **以「檔案在不在」決定刪除、覆寫、重新合併、再次呼叫應用端或回終結狀態者,須分辨「不存在」與「讀不到」**:wsemi 之 `fsIsFile`、`fsIsFolder` 對取不到狀態者(權限、占用、開檔數過多)亦回 `false`,不得用於此類判定。一律經 `managerMergeSlices` 之 `hasFile`(wsemi `fsGetEntryKind` + `chkFsResult`):種類為 `file` 才是有;不存在、資料夾、連結與其他種類為沒有(同改前);取不到狀態者拋出。**例外:檔名過長(`ENAMETOOLONG`)為沒有**——這樣的檔不可能存在,重送也不會改變,須得終結之回答而非可重送之失敗(隊列段由請求端給,各段皆合格者組成之結果檔名仍可逾檔案系統之單一檔名上限)。
-2. **讀取內容時亦同**:`readStored` 讀 `.ro` 時,`ENOENT`(判定有無之後被他方刪除)為未儲存;其餘讀取失敗為讀不到,以同一訊息拋出;內容毀損仍視為未儲存(重新消費)。`verifyMerged` 讀合併檔算雜湊時同此:途中被移走者為不存在(查詢得 `no merge task`,合併請求則重新合併),其餘為讀不到。
+2. **讀取內容時亦同**:`readStored` 讀 `.ro` 時,`ENOENT`(判定有無之後被他方刪除)為未儲存;其餘讀取失敗為讀不到,以同一訊息拋出;內容毀損仍視為未儲存(重新消費)。`qGet` 讀 `.error` 之內容時同此(2026-12-29):`ENOENT` 為沒有失敗標記而續行其後之判定,其餘為讀不到。`verifyMerged` 讀合併檔算雜湊時同此:途中被移走者為不存在(查詢得 `no merge task`,合併請求則重新合併),其餘為讀不到。
 3. **拋出者為固定訊息** `can not read the state of the upload files`(不含路徑),系統錯誤碼於 `err.code`,由伺服器輸出於診斷之 `errCode`(R33),不入事件與封包。伺服器之 `internal` 據以發恰一則 `error` 事件(以該訊息結尾)並回 `<mode> failed`(R5、R17),前端依重試原則重送。
 4. **既有檔案一個位元組都不動**:不刪 `.done`／`.error`、不改寫 `.ro`、不登記合併中、不呼叫應用端。讀得到之後由重送自然接續,不另加重試或等待。合併請求須於驗證與刪除標記**之前**一併取合併檔、`.error`、`.done` 三者之狀態,任一讀不到即拋出;三者皆讀得到而於刪除標記時才讀不到者,先依 R37 重試,用盡以同一訊息拋出(此時 `.done` 可能已刪;合併檔、切片與 `.ro` 仍不動)。
 5. **判定之先後不變,且只取走到之檔**:`merge-slices-get` 於 S3(`.ro`)、S5(`.error`)、合併檔、`.done` 逐一取狀態,前者已足以回覆時不取其後者,故讀不到與本次判定無關之檔不影響結果。
@@ -204,7 +205,7 @@ grep -nE "\b(fsIsFile|fsIsFolder)\(" src/*.mjs | grep -vE ":[0-9]+:\s*(//|\*)"  
 grep -nE "\b(statSync|lstatSync|readFileSync|readdirSync|fsGetFilesInFolder)\(" src/*.mjs | grep -vE ":[0-9]+:\s*(//|\*)"   # 須為 8, 逐處見下二表
 ```
 
-**已改(13)**
+**已改(14)**
 
 | 站點(除另註者外皆在 `src/managerMergeSlices.mjs`) | 讀不到時,改前 | 改後 | 狀態 |
 |---|---|---|---|
@@ -219,10 +220,11 @@ grep -nE "\b(statSync|lstatSync|readFileSync|readdirSync|fsGetFilesInFolder)\(" 
 | `qGet` 之 `.ro`(取狀態) | 視為未儲存:再次呼叫應用端並覆寫已儲存之結果 | 拋出 | **已改** |
 | `readStored` 之讀取(`.ro` 內容) | 同上 | `ENOENT` 以外拋出 | **已改** |
 | `qGet` 之 `.error` | 回 `no merge task`;與合併檔並存者略過失敗態而呼叫應用端 | 拋出 | **已改** |
+| `qGet` 之 `.error` 內容 | 照回終結之失敗態而 `reason` 為空,前端上傳以失敗結束、伺服器 0 則事件(2026-12-29 前) | `ENOENT`(判定有無之後被移走)以外拋出,前端得再查;讀得到而內容為空者維持終結之失敗態 | **已改** |
 | `qGet` 之合併檔 | 回終結之 `merged file already consumed` 或 `no merge task`,前端上傳以失敗結束 | 拋出 | **已改** |
 | `qGet` 之 `.done` | 重新驗證並改寫 `.done` 後消費;合併檔已被應用端移走者回 `no merge task` | 拋出 | **已改** |
 
-**刻意不改(14)**
+**刻意不改(13)**
 
 | 站點 | 讀不到時 | 理由 |
 |---|---|---|
@@ -230,7 +232,7 @@ grep -nE "\b(statSync|lstatSync|readFileSync|readdirSync|fsGetFilesInFolder)\(" 
 | 同檔之診斷細節(`fsIsFile`) | 診斷記為非檔案 | 只進診斷輸出 |
 | 同檔之 `statSync` 二處(完整檔、各切片) | 視為大小不符 → 重傳 | 同第一列;另記診斷 |
 | 同檔之 `fsGetFileXxHash`(完整檔) | 視為雜湊不符 → 重傳 | 同第一列;另記診斷 |
-| 同檔之 `fsGetFilesInFolder` | 列不出即拋出 | 已為失敗(`check-total-hash failed`);所列只供續傳之候選 |
+| 同檔之 `readdirSync` | 列不出即拋出 | 已為失敗(`check-total-hash failed`);所列只供續傳之候選 |
 | `src/checkSlicesHash.mjs` 之 `readdirSync` | 拋出 | 已為失敗 |
 | 同檔之 `readFileSync` | 該片不列入已有 → 只重傳該片 | 重傳者以改名覆蓋同一片之同一內容,占用時依 R37 重試或失敗 |
 | `src/mergeSlices.mjs` 之 `fsIsFile`(各切片) | 視為缺片 → 合併失敗 | 失敗方向正確:此檢查於併入之前逐片做完,此時切片皆在,以 `.error` 終結後可重新合併 |
@@ -238,7 +240,6 @@ grep -nE "\b(statSync|lstatSync|readFileSync|readdirSync|fsGetFilesInFolder)\(" 
 | `deleteFile` 刪除合併失敗後之 `.merging` | 依 R37 重試後只記診斷 | 不決定任何狀態;殘留者於下次合併時覆寫 |
 | `src/WConverhpServer.mjs` 建構期之 `fsIsFolder` | 進入建立資料夾,建立失敗者發一則建構期事件 | 建立既存之資料夾不改動其內容 |
 | 同檔 `/slc` 改名之 `canRetry`(`fsIsFolder`) | 視為占用而照常重試改名 | 改名至資料夾必失敗,只多等重試之時間,不刪除、不覆寫 |
-| `qGet` 之 `.error` 內容(`readFileSync`) | 照舊回失敗態,`reason` 為空 | 失敗態已由檔案存在確立,內容只供事件之細節 |
 | `src/WConverhpClient.mjs` 下載落點之 `lstatSync` | 略過「非一般檔案即拒絕」之預檢,照常下載 | 覆寫同名檔為下載之既定行為;落檔一律為改名,不寫入連結所指之處,目標為資料夾或目錄連結者改名失敗(舊內容不動) |
 
 **應用端之拒絕值**:`merge-slices-get` 之失敗有應用端之拒絕值(原樣交回前端、0 則事件)與套件自身之失敗(一則事件、固定訊息)兩種來源,以 `wrapAppReject` 包裝之參照識別(R29),不看其形狀;包裝之登記在模組層,因同一隊列之併發查詢可來自指向同一暫存夾之另一實例。

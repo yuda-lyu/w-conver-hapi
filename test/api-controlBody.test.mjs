@@ -19,7 +19,7 @@ let { allRoutes } = axes
  *   - 上限: 取 opt.sizeMsg 與固定上限(軸之 bodyMax)之小者, 等於上限者接受, 多 1 位元組即 413; 帶與不帶 Content-Length 之回應相同
  *   - Content-Type: 未給視為 JSON; 有給須為 application/json 或 application/<x>+json, 其餘為無效封包
  *   - Content-Encoding: 不解壓, 有給而非 identity 者為無效封包
- *   - 本體: 須為 JSON 且頂層為物件; 名為 __proto__ 之鍵(含跳脫與巢狀)為無效封包
+ *   - 本體: 須為有效之 UTF-8(無效者不以替代字元續行); 須為 JSON 且頂層為物件(BOM 不予去除, 帶者非 JSON, 與 /main 一致); 名為 __proto__ 之鍵(含跳脫與巢狀)為無效封包
  * 無效封包一律 HTTP 200 + Return-Type error + invalid request packet(不標示 retryable) + 恰一則事件, 事件之原因為固定詞彙而不含本體內容
  */
 describe('api-controlBody', function() {
@@ -211,6 +211,28 @@ describe('api-controlBody', function() {
             let r = await hit('def', k, '{}')
             assert.strict.deepEqual({ status: r.status, returnType: r.returnType, retryable: r.retryable, r: r.o.retryable, errs: r.errs }, { status: 200, returnType: 'error', retryable: 'false', r: false, errs: [] })
             assert.strict.deepEqual(/^invalid (mode|fileId) in payload$/.test(r.o.error), true, r.o.error)
+        })
+
+        it(`/${k} 本體含無效之 UTF-8 位元組(鍵值內、鍵名內、字串外、尾端截斷)為無效封包, 不以替代字元續行; 有效之多位元組文字照常接受`, async function() {
+            //wrap, 於合法本體之末鍵後加一鍵, 其值之位元組自訂
+            let head = goodOf(k).replace(/\}$/, '')
+            let wrap = (bs) => Buffer.concat([Buffer.from(`${head},"p":"`), Buffer.from(bs), Buffer.from('"}')])
+            let bads = {
+                '單獨之後續位元組': wrap([0x80]),
+                '不存在之起始位元組': wrap([0xff]),
+                '過長編碼': wrap([0xc0, 0xaf]),
+                '代理碼位': wrap([0xed, 0xa0, 0x80]),
+                '超出範圍之碼位': wrap([0xf4, 0x90, 0x80, 0x80]),
+                '序列不完整': wrap([0xe4, 0xb8]),
+                '鍵名內': Buffer.concat([Buffer.from(`${head},"`), Buffer.from([0xff]), Buffer.from('":1}')]),
+                '字串外之尾端': Buffer.concat([Buffer.from(goodOf(k)), Buffer.from([0xe4])]),
+            }
+            for (let [name, body] of Object.entries(bads)) {
+                badOf(await hit('def', k, body), k, 'body is not valid UTF-8', name)
+            }
+            for (let s of ['中文', '😀', '\u00e9', '\ufffd']) {
+                okOf(await hit('def', k, wrap(Buffer.from(s))), k, `有效[${s}]`)
+            }
         })
 
         it(`/${k} 名為 __proto__ 之鍵(頂層、巢狀、陣列內、以跳脫表達、冒號前有空白)為無效封包; 字串值內之同名文字與相近之鍵不受影響`, async function() {

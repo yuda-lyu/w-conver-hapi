@@ -1,6 +1,5 @@
 import path from 'path'
 import fs from 'fs'
-import each from 'lodash-es/each.js'
 import get from 'lodash-es/get.js'
 import size from 'lodash-es/size.js'
 import last from 'lodash-es/last.js'
@@ -9,7 +8,6 @@ import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import isp0int from 'wsemi/src/isp0int.mjs'
 import cint from 'wsemi/src/cint.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
-import fsGetFilesInFolder from 'wsemi/src/fsGetFilesInFolder.mjs'
 import fsGetFileXxHash from 'wsemi/src/fsGetFileXxHash.mjs'
 
 
@@ -103,48 +101,44 @@ let checkTotalHash = async (fileSize, sizeSlice, fileHash, pathUploadTemp) => {
     let slks = []
     if (!bAllHash) {
 
-        //vfps, 切片檔皆平放於pathUploadTemp下, 僅列舉第1層(wsemi 1.9.80起第2參數為opt, 未給levelLimit則窮舉全部層級)
-        let vfps = fsGetFilesInFolder(pathUploadTemp, { levelLimit: 1 })
-        // console.log('vfps', vfps)
+        //names, 切片檔皆平放於pathUploadTemp下, 僅列舉第1層; 只取名稱, 不逐一取狀態
+        //why 先比檔名才取狀態: 本套件不清理暫存夾, 對他檔逐一取狀態者(含wsemi之fsGetFilesInFolder), 耗時隨歷來上傳之檔數增加
+        //須為startsWith而非indexOf(...)>=0: 後者使 <其他前綴><fileHash>_<n> 亦命中, 把它當成本檔之切片
+        //資料夾不在或不可讀即拋, 與checkSlicesHash對同一失敗之處置一致
+        let pfx = `${fileHash}_`
+        let names = fs.readdirSync(pathUploadTemp).filter((name) => name.startsWith(pfx))
+        // console.log('names', names)
 
-        each(vfps, (v) => {
+        for (let name of names) {
 
-            //b1, 須為startsWith而非indexOf(...)>=0: 後者使 <其他前綴><fileHash>_<n> 亦命中,
-            //而下方以 sep(v.name, `${fileHash}_`) 取末段解析索引時會把它當成本檔之切片
-            let b1 = (v.name).startsWith(`${fileHash}_`)
-
-            //b2
-            let b2 = false
+            //b, 須為檔案且大小合理
+            let b = false
+            let pathSlice = path.resolve(pathUploadTemp, name)
             try {
-                let stats = fs.statSync(v.path)
-                b2 = stats.size > 0 && stats.size <= sizeSlice
+                let stats = fs.statSync(pathSlice)
+                b = stats.isFile() && stats.size > 0 && stats.size <= sizeSlice
             }
             catch (err) {
                 //若是有檔案被佔用或鎖定、移動、被刪除等, 可能觸發EPERM: operation not permitted
-                diags.push(genDiagRec('check each file size: statSync error', { path: v.path }, err))
+                diags.push(genDiagRec('check each file size: statSync error', { path: pathSlice }, err))
             }
-
-            //b
-            let b = b1 && b2
 
             //check
             if (b) {
-                let s = sep(v.name, `${fileHash}_`)
-                let i = last(s)
+                let i = last(sep(name, pfx))
 
                 //check, 解析不出索引者略過而非拋錯
                 //why: 原為 throw, 而同一函數之上方對「fileSize非法」是回 { error } —— 同一函數內兩種失敗兩種處置(對稱破缺, 見帳本R6);
                 //且該例外會逸出至路由層, 使整個 check-total-hash 失敗。暫存夾內出現非本套件所產之同前綴檔案不應使去重整個中止,
                 //略過即可(與 checkSlicesHash.mjs:43 對非法切片索引之 continue 一致)
                 if (!isp0int(i)) {
-                    diags.push(genDiagRec('skip file: can not parse chunk index', { name: v.name }))
-                    return
+                    diags.push(genDiagRec('skip file: can not parse chunk index', { name }))
+                    continue
                 }
-                i = cint(i)
-                slks.push(i)
+                slks.push(cint(i))
             }
 
-        })
+        }
 
     }
     // console.log('slks', slks)
