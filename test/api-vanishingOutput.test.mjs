@@ -321,6 +321,23 @@ describe('api-vanishingOutput', function() {
         assert.deepEqual(evS, [])
     })
 
+    it('只採用第一次交出者: 兩次皆為讀取 then 即拋錯之值者, error 事件之原因為第一次者; 其後之值不讀取', async function() {
+        let reads = []
+        let bad = (name) => ({
+            get then() {
+                reads.push(name)
+                throw new Error(name)
+            },
+        })
+        act = (kind, input, pm) => {
+            pm.resolve(bad('first'))
+            pm.resolve(bad('second'))
+        }
+        assert.deepEqual(await settle(wo.execute('f', 1)), { err: 'output can not be serialized' })
+        assert.deepEqual([evS.length, evS[0]?.includes('first'), evS[0]?.includes('second')], [1, true, false])
+        assert.deepEqual(reads, ['first'])
+    })
+
     it('型別陣列: Uint8Array、Uint16Array、ArrayBuffer 原樣往返; 其他元素型別成為以索引為鍵之一般物件; 64 位元整數者拒絕', async function() {
         let seen = null
         act = (kind, input, pm) => {

@@ -26,7 +26,7 @@ describe('api-staticUploadTemp', function() {
     let web = path.join(fdRoot, 'web')
     let up = path.join(web, 'Up Temp')
     let apart = path.join(fdRoot, 'apart')
-    let lks = [path.join(web, 'lk'), path.join(web, 'lkidx'), path.join(web, 'lkApart'), path.join(web, 'sub', 'lkApartSub'), path.join(fdRoot, 'lkup'), path.join(fdRoot, 'dangling')]
+    let lks = [path.join(web, 'lk'), path.join(web, 'lkidx'), path.join(web, 'lksub'), path.join(web, 'lkApart'), path.join(web, 'sub', 'lkApartSub'), path.join(fdRoot, 'lkup'), path.join(fdRoot, 'dangling')]
     let ports = { inside: portOf('api-staticUploadTemp', 0), same: portOf('api-staticUploadTemp', 1), apart: portOf('api-staticUploadTemp', 2), link: portOf('api-staticUploadTemp', 3), dangling: portOf('api-staticUploadTemp', 4), noTemp: portOf('api-staticUploadTemp', 5), index: portOf('api-staticUploadTemp', 6), below: portOf('api-staticUploadTemp', 7), alias: portOf('api-staticUploadTemp', 8) }
     let ws = {}
     let errs = {}
@@ -82,6 +82,7 @@ describe('api-staticUploadTemp', function() {
         fs.mkdirSync(path.join(apart, 'sub2'))
         fs.writeFileSync(path.join(apart, 'sub2', 'y.txt'), 'content-apart')
         fs.symlinkSync(up, path.join(web, 'lk'), 'junction')
+        fs.symlinkSync(path.join(up, 'sub'), path.join(web, 'lksub'), 'junction')
         fs.symlinkSync(apart, path.join(web, 'lkApart'), 'junction')
         fs.symlinkSync(path.join(apart, 'sub2'), path.join(web, 'sub', 'lkApartSub'), 'junction')
         fs.symlinkSync(path.join(fdRoot, 'real'), path.join(fdRoot, 'lkup'), 'junction')
@@ -114,6 +115,7 @@ describe('api-staticUploadTemp', function() {
         ['同一檔案之其他網址寫法之一', '/%55p%20Temp/%61bc'],
         ['同一檔案之其他網址寫法之二', '/sub/../Up%20Temp/abc'],
         ['連結之下', '/lk/abc'],
+        ['指向下層之連結之下', '/lksub/x.txt'],
         ['連結本身', '/lk'],
         ['連結本身(帶結尾斜線)', '/lk/'],
         ...(bWin
@@ -321,6 +323,34 @@ describe('api-staticUploadTemp', function() {
             fs.realpathSync.native = native
         }
         assert.deepEqual([n >= 3, rs[0], rs[1], rs[2].body], [true, miss, miss, 'plain'])
+    })
+
+    it('實際位置取不到(占用)而途中有連結者: 無從判定, 不論連結指到暫存夾之下層或他處皆同不存在; 恢復後指到他處者照常提供', async function() {
+        let miss = await get('inside', '/nofile')
+        let native = fs.realpathSync.native
+        for (let busy of [['x.txt', 'y.txt'], [path.basename(up)]]) { //該檔取不到, 或暫存夾取不到
+            let n = 0
+            fs.realpathSync.native = (p, ...a) => {
+                if (busy.includes(path.basename(String(p)))) {
+                    n += 1
+                    throw Object.assign(new Error('EBUSY: injected'), { code: 'EBUSY' })
+                }
+                return native(p, ...a)
+            }
+            let rs = []
+            try {
+                for (let p of ['/lksub/x.txt', '/lkApart/sub2/y.txt']) {
+                    rs.push(await get('inside', p))
+                }
+                assert.deepEqual((await get('inside', '/sub/a%20b.txt')).body, 'plain', busy[0]) //途中沒有連結者照常
+            }
+            finally {
+                fs.realpathSync.native = native
+            }
+            assert.deepEqual([n >= 2, ...rs], [true, miss, miss], busy[0])
+        }
+        assert.deepEqual((await get('inside', '/lkApart/sub2/y.txt')).body, 'content-apart')
+        assert.deepEqual(await get('inside', '/lksub/x.txt'), miss)
     })
 
     it('判定時拋錯而無從判定者: 視為在暫存夾內, 回應同不存在; 恢復後照常提供', async function() {

@@ -1,6 +1,6 @@
 {
   "name": "w-conver-hapi",
-  "version": "2.1.90",
+  "version": "2.1.91",
   "description": "Hapi伺服端與前端(瀏覽器或Node.js)之間的資料控制與傳輸器",
   "main": "dist/w-converhp-server.umd.js",
   "dependencies": {
