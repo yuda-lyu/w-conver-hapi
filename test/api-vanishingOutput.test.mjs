@@ -19,7 +19,7 @@ let { portOf } = wPorts
  *   - 協定欄位一律存在: 值帶 toJSON 而其回傳 undefined、函數或 Symbol 者, 同應用端回傳 undefined, 對端收到 null; execute、upload(合併完成與整檔已存在兩路)、拒絕值、儲存之結果一致, 0 則事件
  *   - toJSON 於一次呼叫內之執行次數為 1; toJSON 拋錯者為[不能序列化](一則事件)
  *   - 以 pm.resolve 直接交出「讀取 then 即拋錯」之值者為[不能序列化]: 固定訊息、伺服器恰一則事件; 應用端以 Promise 拒絕者照舊原樣交出而 0 則事件
- *   - Uint8Array、Uint16Array、ArrayBuffer 原樣傳送; 其他型別陣列成為一般物件或被拒絕
+ *   - 各種型別陣列、ArrayBuffer、DataView、Buffer 原樣傳送
  */
 describe('api-vanishingOutput', function() {
     this.timeout(60000)
@@ -338,24 +338,35 @@ describe('api-vanishingOutput', function() {
         assert.deepEqual(reads, ['first'])
     })
 
-    it('型別陣列: Uint8Array、Uint16Array、ArrayBuffer 原樣往返; 其他元素型別成為以索引為鍵之一般物件; 64 位元整數者拒絕', async function() {
+    it('型別陣列、ArrayBuffer、DataView、Buffer 皆以原種類與原內容往返(兩個方向, 含置於陣列與物件之內者)', async function() {
         let seen = null
         act = (kind, input, pm) => {
-            seen = input.v
-            pm.resolve({ v: input.v })
+            seen = input
+            pm.resolve(input)
         }
-        for (let v of [new Uint8Array([1, 2, 3]), new Uint16Array([1, 2, 300]), new Uint8Array([4, 5]).buffer]) {
-            let r = await settle(wo.execute('f', { v }))
-            assert.deepEqual([seen, r], [v, { ok: { v } }])
+        let nums = [Uint8Array, Uint8ClampedArray, Int8Array, Uint16Array, Int16Array, Uint32Array, Int32Array, Float32Array, Float64Array]
+        let vs = [
+            ...nums.map((T) => T.from([1, 2, 100])),
+            ...[BigInt64Array, BigUint64Array].map((T) => T.from([1n, 2n ** 40n])),
+            new Float64Array([0.1, -0, 1e300]),
+            new Uint8Array([4, 5]).buffer,
+            new DataView(new Uint8Array([9, 6, 7, 8]).buffer, 1, 2),
+            Buffer.from('ab'),
+            new Float32Array(0),
+        ]
+        //view, 種類、是否為 Buffer 與其範圍內之位元組
+        let view = (v) => [
+            Object.prototype.toString.call(v),
+            Buffer.isBuffer(v),
+            Buffer.from(ArrayBuffer.isView(v) ? v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength) : v).toString('hex'),
+        ]
+        for (let v of vs) {
+            let r = await settle(wo.execute('f', { v, in: [{ v }] }))
+            for (let o of [seen, r.ok]) {
+                assert.deepEqual([view(o.v), view(o.in[0].v)], [view(v), view(v)])
+            }
         }
-        for (let T of [Uint8ClampedArray, Int8Array, Int16Array, Uint32Array, Int32Array, Float32Array, Float64Array]) {
-            let r = await settle(wo.execute('f', { v: T.from([1, 2]) }))
-            assert.deepEqual([seen, r], [{ 0: 1, 1: 2 }, { ok: { v: { 0: 1, 1: 2 } } }], T.name)
-        }
-        for (let T of [BigInt64Array, BigUint64Array]) {
-            let r = await settle(wo.execute('f', { v: T.from([1n]) }))
-            assert.deepEqual(String(r.err).startsWith('input can not be serialized: '), true, T.name)
-        }
+        assert.deepEqual([evS, evC], [[], []])
     })
 
 })

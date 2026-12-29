@@ -77,5 +77,6 @@
 | 2026-12-29 | 不可讀之值之原因文字(前端 `execute` 之拒絕值、`error` 事件) | `unreadable value: <拋出之訊息>` | `unreadable value: <固定詞彙>`(R32〈改用 wsemi 之差異〉) | 以該段文字判斷者 |
 | 2026-12-29(2.1.90 之後) | 靜態檔途中有連結而其實際位置暫時取不到(占用等) | 依路徑與檔案識別判定 | 同檔案不存在之 404(R41);取得到後照常 | 無(暫時之情形) |
 | 2026-12-29(2.1.90 之後) | 應用端於 `execute`、`upload` 重複呼叫 `pm.resolve` | 其後之值仍被讀取 `then`,其原因可改寫第一次之 `error` 事件 | 只採用第一次交出者,其後之值不讀取 | 無 |
+| 2026-12-30(2.1.91 之後) | 傳送 `Buffer`、`DataView` 與 `Uint8Array`、`Uint16Array` 以外之型別陣列 | 對端得一般物件(`Buffer` 為 `{ type, data }`),64 位元整數者拒絕;逐一計入 `maxNodes` | 以二進位段傳送,對端得同種類(沒有 `Buffer` 之環境得 `Uint8Array`),不計入 `maxNodes`(wsemi 1.9.130 之封包) | 自行把該物件還原者(移除);兩端須同為新版,舊版之一端明確拒收(伺服器 `invalid request packet`、前端 `invalid packet from server…`) |
 
 ---

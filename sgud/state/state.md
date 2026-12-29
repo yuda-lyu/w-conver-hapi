@@ -44,6 +44,11 @@
 
 ## 最近一次驗證
 
+### 2026-12-30(配合 wsemi 1.9.130,晚於 2.1.91)
+- **改動**:全部型別陣列、`DataView`、`Buffer` 往返後保持原型別(由 wsemi 提供);`opt.maxNodes` 不計入其元素(文件與測試配合)
+- **全套** `npm test`:1873 passing、1 pending、0 failing(含瀏覽器端)
+- **修前紅**:以 wsemi 1.9.129 跑改後之測試,2 案轉紅
+
 ### 2026-12-29(第五批外審,晚於 2.1.90;wsemi 1.9.129)
 - **改動**:靜態檔途中有連結而實際位置取不到者視為在上傳暫存夾內(R41);`pm.resolve` 只採用第一次交出者,其後之值不讀取(三事件一致,R40);README 補正 `apiName`、裝置名、瀏覽器下載時第二次取得權杖三處說明
 - **全套** `npm test`:1873 passing、1 pending、0 failing(含瀏覽器端)
@@ -113,11 +118,10 @@
 
 - 待辦(已隨 2.1.85 以前之版本發布;低):①偽標籤之函數、只壞 `has` 陷阱之函數 Proxy 作 `verifyConn` 時,上一版全部拒絕、現呼叫之並依其回傳放行(授權變多,僅合成形狀;現況依 dspec F1 與帳本 R32);若要維持拒絕,`isCallbackFun` 改為 `chkReadable(v, { fun: true })` 加型別標籤限一般／async／generator 函數即與上一版一致;②sync generator 函數與 `class` 作回呼是否比照 async generator 拒收(現況與上一版相同:接受;sync generator 作 `verifyConn` 時靜默全拒);③下載事件之 `streamRead.pipe` 為 async generator 時現走 `invalid streamRead`(上一版走 JSON 具體化)。
 - 待辦(未排程,低):①前端建構選項尚未經 `getOptReader`,亦無 `debug` 提示(伺服端已套);②上傳雜湊與合併之併行數、`/main` 同時處理之請求數、暫存夾總容量皆無上限,由應用端控管;③控制類三路由只限本體位元組數,無元素數上限(自行解析 JSON,見 `sgud/feedback/feedback.md` #22)。
-- 待上游(wsemi):①`chkReadable` 深探之耗時(`sgud/feedback/feedback.md` #28);②`Uint8Array`、`Uint16Array`、`ArrayBuffer` 以外之型別陣列以二進位段原樣往返(#27)。
+- 待上游(wsemi):①`chkReadable` 深探之耗時(`sgud/feedback/feedback.md` #28);②(已解決,wsemi 1.9.130)各種型別陣列、`DataView`、`Buffer` 以二進位段原樣往返(#27),本套件已調整測試與文件。
 - 已知限制:`pathUploadTemp` 為掛載點型之目錄連結(指向磁碟區者)未驗。使用者「不以連結作工作資料夾」之裁示只指這一型;一般之目錄連結(指向既有資料夾)可用(帳本 R26)。
 - 使用端須知(已發布):①公開選項 `opt.logDetail`、`opt.funLog`(前後端建構子)為公開選項(同 wsemi 家族之 `getDiag` 慣例,預設行為即不印資料值);②伺服端預設不再於 console 印錯誤堆疊與原文(細節仍由 error 事件取得),營運端若要還原須設 `logDetail: true` 或 `funLog`;③使用端若包裝本套件之建構選項,須自行把 `funLog` 透傳才能關閉本套件之 console 輸出(本套件不替使用端決定)。
 - 全新機器(含 `.github/workflows/ci-test.yml` 之 `npm install` → `npm test`)沒有受管瀏覽器時,4 個 e2e 檔於 `launchBrowser` 以 `E_BROWSER_MISSING` 失敗;工作流程內無安裝步驟(遷移前後相同,遷移前為 Playwright 之 `Executable doesn't exist`)。要自動取得時,於 `launchBrowser` 給 `autoInstall: true`(會在測試中下載瀏覽器,屬行為變更,待使用者裁示;帳本 R31 規則 4)。
-- 待主控(本套件外,不在本輪範圍):測試閘 `tools/test-resource.json` 之 `portGroups["8301"] = ["w-conver-hapi", "w-highcharts-vue"]` 已無依據(本套件測試不再監聽 8300 段,任何固定埠皆無),可移除;本套件亦不需加入 `portGroups["8080"]`(`api-optionsRange` 不再綁 8080)。
 - 測試埠配發之限制:`portOf` 取號到伺服器綁定之間有空窗,以跨行程認領登錄(`test/_tmp/ports-claims`)擋掉**本套件測試彼此**取得同號;與他套件之同號由作業系統保證不發出仍被綁定之埠,但釋放後之空窗內被他套件的 `listen(0)` 取走在理論上存在(獨立審查曾實測 8 行程併發配發有跨行程重複,本輪重跑 0/1920 未重現);被撞上時為明確 `EADDRINUSE`,不會靜默連到別人的服務。
 - `api-envelopeShape` 曾有 1 次無法重現之 2 案紅(見 `state_rounds_20261222.md` 之「不穩定紀錄」),成因未查明;再現時先查 `test/_tmp/uploadTemp-api-envelopeShape` 有無前一輪被中斷所留之殘留。
 - 刻意不動(非本輪範圍,見 R30 站點表「刻意不動」):A 類否定觀察窗;B 輪詢上限(`waitFor`/`pollUntilSettled`/`waitFile`/`api-hostLifecycle` 子行程輪詢);`unit-abortScope` 兩案(B 牆鐘:`delay` 立即拒絕);`WConverhpServer` 之 `evEmitDelay`(依主控裁定 ⑥ 不加 onTrace)、`managerMergeSlices` 之 `setTimeout` 脫勾與 `abortScope.delayAbortable`(測試以檔案狀態/退避事件觀察,不需另加 onTrace)。

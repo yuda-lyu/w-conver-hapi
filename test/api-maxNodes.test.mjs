@@ -78,11 +78,12 @@ describe('api-maxNodes', function() {
     })
 
     it('型別陣列與字串內容不計入元素數', async function() {
-        let st = await mk({ maxNodes: 4 })
+        let st = await mk({ maxNodes: 5 })
         let u8a = new Uint8Array(1000 * 1000).fill(7)
-        let r = await st.send(obj2u8arr({ func: 'f', input: { u8a, s: '{[,'.repeat(1000) } }))
+        let f64 = new Float64Array(1000).fill(0.5)
+        let r = await st.send(obj2u8arr({ func: 'f', input: { u8a, f64, s: '{[,'.repeat(1000) } }))
         assert.deepEqual(r.out.success.output, { ok: 1 })
-        assert.equal(st.execs[0].u8a.length, u8a.length)
+        assert.deepEqual([st.execs[0].u8a.length, st.execs[0].f64.length], [u8a.length, f64.length])
         assert.deepEqual(st.evs, [])
     })
 
