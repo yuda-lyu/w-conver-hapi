@@ -13,12 +13,13 @@ import isobj from 'wsemi/src/isobj.mjs'
 import haskey from 'wsemi/src/haskey.mjs'
 import fsGetEntryKind from 'wsemi/src/fsGetEntryKind.mjs'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
+import fsReadText from 'wsemi/src/fsReadText.mjs'
+import fsGetFileXxHash from 'wsemi/src/fsGetFileXxHash.mjs'
 import fsDeleteFileSafe from 'wsemi/src/fsDeleteFileSafe.mjs'
 import fsRenameFileSafe from 'wsemi/src/fsRenameFileSafe.mjs'
 import u8arr2obj from 'wsemi/src/u8arr2obj.mjs'
 import isSafeId from './isSafeId.mjs'
 import retryOnBusy from './retryOnBusy.mjs'
-import hashFile from './hashFile.mjs'
 import canonProtocolValue from './canonProtocolValue.mjs'
 import encodeStrict from './encodeStrict.mjs'
 // import mergeSlices from './mergeSlices.mjs'
@@ -93,18 +94,13 @@ let getPaths = (fileHash, pathUploadTemp, seg = '') => {
 //why ENAMETOOLONG 為不存在: 檔名過長者不可能存在, 重送亦永遠不會改變(queueId 由請求端給, 各段皆合於 isSafeId 者組成之結果檔名仍可逾檔案系統之單一檔名上限), 須得終結之回答而非可重送之失敗
 let msgUnreadable = 'can not read the state of the upload files'
 let hasFile = (fp) => {
-    let r = fsGetEntryKind(fp)
-    if (get(r, 'error.code') === 'ENAMETOOLONG') {
-        return false
-    }
-    return chkFsResult(r, msgUnreadable) === 'file'
+    return chkFsResult(fsGetEntryKind(fp, { tooLongAsNone: true }), msgUnreadable) === 'file'
 }
 
 //deleteFile, renameFile, 本檔刪除與改名之唯一出口: 單次操作為 wsemi 之 Safe 系, 遇占用(防毒、索引)或開檔數過多之等待與重試由 retryOnBusy 以計時器進行
 //why retries 為 0: Safe 系內建之重試以同步阻塞等待, 本檔於伺服器主執行緒執行, 預設 3 次重試實測阻塞約 325ms、1 次約 63ms(兩個狀態檔皆占用即逾 100ms), 期間全部請求停擺
 //why 須檢查回傳值: Safe 系以回傳 { error } 表達失敗而不拋, 丟棄即不知道沒做成(第十輪 A17); 轉為拋錯使占用類碼可供判定重試, 其餘失敗(如目標為資料夾)立即交出
-//why 改名須於每次嘗試前先以 hasFile 取原檔之狀態: fsRenameFileSafe 對原檔讀不到者(wsemi 1.9.127 以前)回「不是既有檔案」之字串而沒有 code, 即不重試而直接放棄 ——
-//  此時切片已於合併時刪除, 放棄即整檔須重傳(帳本 R39); 讀不到者於此帶 code 拋出, 由 retryOnBusy 重試
+//改名時原檔之狀態讀不到者, fsRenameFileSafe 所回之錯誤亦帶 code, 同由 retryOnBusy 重試: 此時切片已於合併時刪除, 放棄即整檔須重傳(帳本 R39)
 let mustOk = (r) => {
     if (haskey(r, 'error')) {
         throw r.error
@@ -115,7 +111,6 @@ let deleteFile = (fp) => {
 }
 let renameFile = (fpOld, fpNew) => {
     return retryOnBusy(() => {
-        hasFile(fpOld)
         mustOk(fsRenameFileSafe(fpOld, fpNew, { overwrite: true, retries: 0 }))
     })
 }
@@ -138,7 +133,7 @@ let removeStateFile = async(fp) => {
 let verifyAndMark = async(fileHash, ps) => {
     let h = null //null 為尚未算得, 供 catch 分辨失敗於讀取合併檔或寫入 .done
     try {
-        h = await hashFile(ps.fp)
+        h = await fsGetFileXxHash(ps.fp)
         if (h === fileHash) {
             fs.writeFileSync(ps.fpd, '', 'utf8')
             return { state: 'done' }
@@ -444,14 +439,10 @@ let qGet = async(id, pathUploadTemp, opt = {}) => {
 
     //S5, 合併失敗態, 先於成功態判定: 有失敗態即回error並附原因, 讓前端能終止輪詢
     if (hasFile(ps.fpe)) {
+        let r = fsReadText(ps.fpe)
         let msg = null //null 為取得狀態之後檔案已被他方刪除, 不再是失敗態, 續走其後之判定
-        try {
-            msg = fs.readFileSync(ps.fpe, 'utf8')
-        }
-        catch (e) {
-            if (get(e, 'code') !== 'ENOENT') {
-                chkFsResult({ error: e }, msgUnreadable) //讀不到(占用、權限等)者不終結: 終結即使前端放棄, 而失敗原因亦無從通知應用端; 由前端再查(帳本 R39)
-            }
+        if (get(r, 'error.code') !== 'ENOENT') {
+            msg = chkFsResult(r, msgUnreadable) //讀不到(占用、權限等)者不終結: 終結即使前端放棄, 而失敗原因亦無從通知應用端; 由前端再查(帳本 R39)
         }
         if (msg !== null) {
             return {

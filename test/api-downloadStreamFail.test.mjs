@@ -169,12 +169,20 @@ describe('api-downloadStreamFail', function() {
     //檔案之串流關閉時自行使用其 on, on 不可讀者無從關閉, 故不斷言其關閉
     describe('串流之方法異常者: 回應同正常之串流, 仍由本套件關閉', function() {
         for (let s of sites.filter((v) => !v.body)) {
-            for (let kind of ['file:on-trap', 'ok:on-trap', 'ok:on-nofn', 'ok:on-throw', 'ok:on-async', 'ok:on-tag', 'ok:on-late', 'ok:on-wrap', 'ok:destroy-async', 'ok:destroy-tag', 'ok:destroy-throw']) {
+            for (let kind of ['file:on-trap', 'ok:on-trap', 'ok:on-nofn', 'ok:on-throw', 'ok:on-async', 'ok:on-tag', 'ok:on-late', 'ok:on-wrap', 'ok:destroy-async', 'ok:destroy-tag', 'ok:destroy-throw', 'ok:on-thenable', 'ok:destroy-thenable', 'ok:destroy-then-trap', 'ok:then-own']) {
                 it(`${s.name} ${kind}`, async function() {
                     let ref = await cell(s.k, 'ok/plain', s.method)
                     assert.deepEqual(await cell(s.k, `${kind}/plain`, s.method, { bClose: kind !== 'file:on-trap' }), ref)
                 })
             }
+        }
+        for (let s of sites.filter((v) => !v.body)) {
+            it(`${s.name} ok:then-own: 串流自身之 then 不被呼叫`, async function() {
+                await cell(s.k, 'ok:then-own/plain', s.method)
+                await w.delay(20) //否定觀察窗, 非同步點: then 若被取用, 於微任務內即呼叫
+                let st = (await sv.ask('stat')).stat
+                assert.deepEqual([st.nThen, st.nListen], [0, 1])
+            })
         }
         it('dwgf HEAD ok:pipe-trap', async function() {
             let ref = await cell('dwgf', 'ok/plain', 'HEAD')

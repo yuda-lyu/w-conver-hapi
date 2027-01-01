@@ -1,21 +1,6 @@
 import delay from 'wsemi/src/delay.mjs'
 
 
-/**
- * 判定是否為 AbortSignal
- *
- * 以鴨子型別判定(aborted 為布林, 且具 addEventListener 與 removeEventListener), 不用 instanceof:
- * 跨 realm(iframe)與 polyfill 之 signal 其原型不同, instanceof 會誤判為非 AbortSignal 而使中止靜默失效。
- * 不用 wsemi 之 isobj: AbortSignal 之 Object.prototype.toString 為 [object AbortSignal], isobj 對其回 false
- *
- * @param {*} v 輸入任意值
- * @returns {Boolean} 回傳是否為 AbortSignal
- */
-function isAbortSignal(v) {
-    return v !== null && typeof v === 'object' && typeof v.aborted === 'boolean' && typeof v.addEventListener === 'function' && typeof v.removeEventListener === 'function'
-}
-
-
 //abortReasonOf, 中止之拒絕值: 依 WHATWG DOM 之慣例取 signal.reason 原樣;
 //執行環境之 AbortSignal 不提供 reason 者(較舊之瀏覽器)補一個 name 為 AbortError 之錯誤, 使拒絕值不為 undefined
 function abortReasonOf(signal) {
@@ -44,7 +29,7 @@ function abortReasonOf(signal) {
  * 中止為單向且只觸發一次: 觸發時先中止內部 AbortController(使在途之 axios 請求中止), 再依註冊順序呼叫 onAbort 之處理器;
  * 已中止後才註冊之處理器立即被呼叫。處理器之拋錯一律吞下, 不得中斷其餘處理器。
  *
- * @param {AbortSignal} [signal] 輸入外部之 AbortSignal, 未給(undefined 或 null)代表永不中止; 是否為 AbortSignal 由呼叫端先以 isAbortSignal 判定
+ * @param {AbortSignal} [signal] 輸入外部之 AbortSignal, 未給(undefined 或 null)代表永不中止; 是否為 AbortSignal 由呼叫端先以 wsemi 之 isAbortSignal 判定
  * @returns {Object} 回傳範圍物件, 含 signal(交 axios 之內部 signal, 未給外部 signal 者為 undefined)、isAborted()、reason()、
  * onAbort(fn)(註冊中止處理器, 回傳取消註冊之函數)、race(promise 或 function)(中止即以 reason 拒絕; 給函數者於已中止時不呼叫)、
  * delay(ms)(可被中止之延遲, 中止即清除計時器並以 reason 拒絕)、dispose()(移除對外部 signal 之監聽, 呼叫結束時呼叫)
@@ -182,12 +167,4 @@ function genAbortScope(signal) {
 }
 
 
-//r, 匯出面(帳本 R21、R23): 兩成員皆有模組外之使用者 —— isAbortSignal 供 client 之入口檢核 opt.signal 之型別(Q2), genAbortScope 供 client 建立每次公開呼叫之範圍;
-//abortReasonOf 只被 genAbortScope 使用, 不匯出(其補值行為以 genAbortScope 之 reason() 測試)
-let r = {
-    isAbortSignal,
-    genAbortScope,
-}
-
-
-export default r
+export default genAbortScope //abortReasonOf 只被其使用, 不匯出(帳本 R23; 其補值行為以 reason() 測試)

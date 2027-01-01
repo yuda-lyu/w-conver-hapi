@@ -1,12 +1,14 @@
 import assert from 'assert'
-import isCallbackFun from '../src/isCallbackFun.mjs'
+import isCallbackFun from 'wsemi/src/isCallbackFun.mjs'
 import funShapes from './tools/funShapes.mjs'
 
 let { usable, unusable } = funShapes
 
 
 /**
- * unit: 回呼型選項是否可用之判定(帳本 R36; src/isCallbackFun.mjs)
+ * unit: 回呼型選項是否可用之判定(帳本 R36)
+ *
+ * 判定函數為 wsemi 之 isCallbackFun; 本檔鎖住本套件所依賴之契約(wsemi 曾改變函數判定之口徑, 見 test/tools/funShapes.mjs), 各站點之接線由 test/api-callbackOptions.test.mjs 鎖
  *
  * 契約: 可用 = 可讀(wsemi chkReadable)之函數(typeof)且非 async generator 函數。
  * async generator 之呼叫只回傳 AsyncGenerator 物件、函式本體不執行, 取不到任何結果, 故不能作為回呼。
@@ -43,7 +45,7 @@ describe('unit-isCallbackFun', function() {
         }
     })
 
-    it('標籤第二次讀取才拋錯之函數: 不可用且不拋錯(讀取行為每次可不同)', function() {
+    it('標籤第二次讀取才拋錯之函數: 依第一次讀得者判定為可用, 且不拋錯(讀取行為每次可不同)', function() {
         let nRead = 0
         let f = function() {}
         Object.defineProperty(f, Symbol.toStringTag, {
@@ -55,8 +57,9 @@ describe('unit-isCallbackFun', function() {
                 return 'Function'
             },
         })
-        assert.ok(isCallbackFun(f) === false) //契約: 永不拋錯, 讀取拋錯者不可用
-        assert.ok(nRead >= 2, `須讀到第二次, 實際 ${nRead}`) //前提: 本案確實走到第二次讀取
+        assert.ok(isCallbackFun(f) === true) //契約: 型別標籤只讀一次, 判定與其後之讀取無關
+        assert.strict.deepEqual(nRead, 1)
+        assert.throws(() => Object.prototype.toString.call(f), { message: 'second read boom' }) //前提: 再讀即拋錯
     })
 
     it('class 與 sync generator 函數: 本輪不改其處置(改版前後皆為函數, 帳本 R36)', function() {

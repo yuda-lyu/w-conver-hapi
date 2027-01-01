@@ -393,7 +393,19 @@ describe('api-clientAbort', function() {
         it('C2(Q2) 有給而非 AbortSignal(含誤把 AbortController 本身給入): 三方法皆於入口以 invalid opt.signal 拒絕、每次呼叫恰一則事件、不呼叫 getToken、不送出', async function() {
             let rec = genRec()
             let wo = mkClient(rec)
-            let bads = [{}, 'x', true, 1, { aborted: false }, new AbortController()]
+            let members = { aborted: false, reason: undefined, addEventListener() {}, removeEventListener() {} }
+            let revoked = Proxy.revocable(new AbortController().signal, {})
+            revoked.revoke()
+            let trap = Object.defineProperty({ ...members }, 'aborted', {
+                get() {
+                    throw new Error('secret')
+                }
+            })
+            let bads = [
+                {}, 'x', true, 1, { aborted: false }, new AbortController(),
+                members, { ...members, aborted: true }, Object.assign(new EventTarget(), { aborted: false }), //具有相同成員而非 AbortSignal
+                Object.create(AbortSignal.prototype), revoked.proxy, trap, //讀取即拋錯者
+            ]
             let rs = []
             for (let bad of bads) {
                 rs.push(await settle(wo.execute('f', {}, null, { signal: bad })))

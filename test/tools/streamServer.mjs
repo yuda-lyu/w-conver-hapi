@@ -3,9 +3,9 @@
  *
  * fileId 為 <串流種類>[:<方法之異常>]/<回傳物件之形狀>[/<交出之時點>], 見下方 streams、faults、shapes 與 hands
  * 環境變數: W_PORT 監聽埠、W_FD 切片暫存夾
- * 與父行程以 IPC 溝通: 就緒時送 { ready }, 收到 'stat' 回 { stat: { evs, nOpen, nClose, nListen, nOnRead, nBad, nWarn } }, 收到 'reset' 歸零後回 { reset };
+ * 與父行程以 IPC 溝通: 就緒時送 { ready }, 收到 'stat' 回 { stat: { evs, nOpen, nClose, nListen, nOnRead, nBad, nThen, nWarn } }, 收到 'reset' 歸零後回 { reset };
  * evs 為 error 事件之文字, nOpen 與 nClose 為交出與已關閉之串流數, nListen 為最近交出之串流之 error 監聽數, nOnRead 為 on-count 之串流其 on 被讀取之次數,
- * nBad 為不是串流之物件其 destroy 被呼叫之次數, nWarn 為行程警告數(啟動起累計);
+ * nBad 為不是串流之物件其 destroy 被呼叫之次數, nThen 為 then-own 之串流其 then 被呼叫之次數, nWarn 為行程警告數(啟動起累計);
  * IPC 中斷(父行程結束或呼叫 disconnect)即自行結束, 不殘留
  * 不掛 uncaughtException 與 unhandledRejection 之監聽
  */
@@ -21,6 +21,7 @@ let nOpen = 0
 let nClose = 0
 let nOnRead = 0
 let nBad = 0
+let nThen = 0
 let nWarn = 0
 let last = null
 let gone = null
@@ -89,7 +90,33 @@ let tagged = (p) => Object.defineProperty(p, Symbol.toStringTag, { value: 'X' })
 //faults, 串流方法之異常: <方法>-trap 為讀取時拋錯, <方法>-nofn 為不是函數, <方法>-async 為回傳拒絕之 Promise, <方法>-tag 為所回傳拒絕之 Promise 帶自訂之型別標籤, <方法>-throw 為呼叫時拋錯; destroy 之後三者仍會關閉串流
 //on-async、on-tag 皆未掛上監聽; on-own 為 on-async 而應用端已自行掛一個; on-late 為稍後才掛上; on-wrap 為照常掛上而以另一函數包裝監聽者; on-count 計 on 被讀取之次數
 //proto-trap 為讀取 pipe 與原型皆拋錯之代理物件
+//<方法>-thenable 為回傳只有 then 之物件而其拒絕, <方法>-then-trap 為所回傳之物件讀取 then 時拋錯, then-own 為串流自身有 then 而方法回傳該串流(不得被當成 Promise)
 let faults = {
+    'on-thenable': (s) => Object.assign(s, { on: () => ({ then: (resolve, reject) => reject(new Error('canary')) }) }),
+    'destroy-thenable': (s) => {
+        let destroy = s.destroy
+        return Object.assign(s, {
+            destroy: () => {
+                destroy.call(s)
+                return { then: (resolve, reject) => reject(new Error('canary')) }
+            },
+        })
+    },
+    'destroy-then-trap': (s) => {
+        let destroy = s.destroy
+        return Object.assign(s, {
+            destroy: () => {
+                destroy.call(s)
+                return unreadable({}, 'then')
+            },
+        })
+    },
+    'then-own': (s) => Object.assign(s, {
+        then: (resolve) => {
+            nThen += 1
+            resolve(null)
+        },
+    }),
     'on-trap': (s) => unreadable(s, 'on'),
     'on-nofn': (s) => Object.assign(s, { on: 1 }),
     'on-throw': (s) => Object.assign(s, {
@@ -265,7 +292,7 @@ wsv.on('download', (input, pm) => {
 
 process.on('message', (m) => {
     if (m === 'stat') {
-        process.send({ stat: { evs, nOpen, nClose, nListen: last === null ? 0 : last.listenerCount('error'), nOnRead, nBad, nWarn } })
+        process.send({ stat: { evs, nOpen, nClose, nListen: last === null ? 0 : last.listenerCount('error'), nOnRead, nBad, nThen, nWarn } })
     }
     if (m === 'reset') {
         evs = []
@@ -273,6 +300,7 @@ process.on('message', (m) => {
         nClose = 0
         nOnRead = 0
         nBad = 0
+        nThen = 0
         process.send({ reset: true })
     }
 })

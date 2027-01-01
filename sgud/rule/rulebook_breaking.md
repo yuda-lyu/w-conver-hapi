@@ -78,5 +78,10 @@
 | 2026-12-29(2.1.90 之後) | 靜態檔途中有連結而其實際位置暫時取不到(占用等) | 依路徑與檔案識別判定 | 同檔案不存在之 404(R41);取得到後照常 | 無(暫時之情形) |
 | 2026-12-29(2.1.90 之後) | 應用端於 `execute`、`upload` 重複呼叫 `pm.resolve` | 其後之值仍被讀取 `then`,其原因可改寫第一次之 `error` 事件 | 只採用第一次交出者,其後之值不讀取 | 無 |
 | 2026-12-30(2.1.91 之後) | 傳送 `Buffer`、`DataView` 與 `Uint8Array`、`Uint16Array` 以外之型別陣列 | 對端得一般物件(`Buffer` 為 `{ type, data }`),64 位元整數者拒絕;逐一計入 `maxNodes` | 以二進位段傳送,對端得同種類(沒有 `Buffer` 之環境得 `Uint8Array`),不計入 `maxNodes`(wsemi 1.9.130 之封包) | 自行把該物件還原者(移除);兩端須同為新版,舊版之一端明確拒收(伺服器 `invalid request packet`、前端 `invalid packet from server…`) |
+| 2027-01-01(2.1.92 之後) | 前端 `opt.url` 之協定後不是恰兩個斜線(`http:a.com`、`http:/a.com`、`http:///a.com` 與反斜線寫法);瀏覽器之相對網址以 `///`、`/\`、`\\` 開頭 | 接受;於瀏覽器 `http:a.com` 可能成為頁面主機之路徑 | 建構時以固定訊息同步拋錯(wsemi `isHttpUrl`,R26) | 寫成該形式者,改寫為 `http://a.com` |
+| 2027-01-01(2.1.92 之後) | 前端 `opt.signal` 為仿造之物件(具 `aborted` 與 `addEventListener`、或只改型別標籤) | 接受 | 以 `invalid opt.signal: must be an AbortSignal` 拒絕、一則事件(wsemi `isAbortSignal`,R27);他窗框之真 `AbortSignal` 照常 | 使用舊環境補丁套件之 `AbortController` 者 |
+| 2027-01-01(2.1.92 之後) | `pathUploadTemp`、`pathStaticFiles`、`fdDownload` 給相對路徑,其後切換工作目錄;或 Linux、macOS 之 `連結/../x` | 每次讀寫時才依當時之工作目錄解析;`..` 經連結之目標往上 | 於呼叫當下定案(R43);`..` 依字面消去 | 依賴切換後之工作目錄者,改給絕對路徑 |
+| 2027-01-01(2.1.92 之後) | `execute` 之回應,而所裝之 `mime-db` 為 1.54.0 以上 | hapi 壓縮之,沒有 `Content-Length`,下載進度恆為 0 | 一律 `Content-Encoding: identity` 並有 `Content-Length`(R7) | 依賴其壓縮者,改由反向代理壓縮 |
+| 2027-01-01(2.1.92 之後) | 三個原因文字:`fileId` 不能序列化、合併檔改名失敗、合併檔讀不到 | 引擎之原文,或 `can not read the state of the upload files` | 固定文字(後二者為 `operation failed (code X)`) | 比對該文字者 |
 
 ---

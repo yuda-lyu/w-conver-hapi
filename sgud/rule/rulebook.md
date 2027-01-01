@@ -17,14 +17,22 @@
 | 檔 | 內容 | 條號或節 |
 |---|---|---|
 | `rulebook.md`(本檔) | 總說明、目錄(各規則之盤點方式、站點數與缺口)、已知限制、維護規則;目錄內之頁內連結為拆分前之位置,依本表找檔 | 〈目錄〉、〈已知限制〉、〈附〉 |
-| `rulebook_input.md` | 應用端可控值之讀取、標頭值域、codec 嚴格模式、數值選項、回呼補預設、結構化字串、不可信之外來值 | R1～R4、R4b、R4c、R9、R15、R19 |
-| `rulebook_event.md` | 同一次失敗一則 error、形狀錯誤之封包、取因表達式、事件於呼叫端堆疊上派發 | R5、R6、R10、R11 |
-| `rulebook_diag.md` | console 輸出、回前端之訊息不含底層細節、不可讀值之探針、診斷輸出經單一出口 | R16、R17、R32、R33 |
-| `rulebook_lifecycle.md` | 須有接聽者、請求之終結不取決於應用端(含分界線與第十二輪延伸)、應用端回呼之保護、ctx 之出口與中止競速、停止伺服器時之背景工作 | R12、〈本條之分界線〉、R13、R27、R42 |
-| `rulebook_file.md` | 宣告長度、完成標記、路徑是否位於資料夾內、函數型值與下載串流、暫存名與改名重試、讀不到狀態、串流失敗時服務照常 | R7、R18、R35～R37、R39、R40 |
-| `rulebook_access.md` | 曝露與存取控制選項之收緊、一次嘗試之結局、驗證通過前不讀入請求本體、靜態檔之路由不提供上傳暫存夾 | R26、R29、R38、R41 |
+| `rulebook_input.md` | 應用端可控值之讀取、標頭值域、codec 嚴格模式、回呼補預設、結構化字串、不可信之外來值 | R1～R3、R9、R15、R19 |
+| `rulebook_number.md` | 數值選項經述詞與 sink 上限、檢核與正規化成對、重試次數與退避延遲之上限 | R4、R4b、R4c |
+| `rulebook_event.md` | 同一次失敗一則 error、事件於呼叫端堆疊上派發 | R5、R11 |
+| `rulebook_error.md` | 應用端形狀錯誤一律回套件錯誤封包、取因表達式經 `getErrorMessage` | R6、R10 |
+| `rulebook_diag.md` | console 輸出、回前端之訊息不含底層細節、診斷輸出經單一出口 | R16、R17、R33 |
+| `rulebook_probe.md` | 不可讀之值由探針明確判定,不倚賴 wsemi 判斷函數是否拋錯 | R32 |
+| `rulebook_lifecycle.md` | 須有接聽者、請求之終結不取決於應用端(含分界線與第十二輪延伸)、停止伺服器時之背景工作 | R12、〈本條之分界線〉、R42 |
+| `rulebook_callback.md` | 應用端回呼一律於套件之保護內呼叫、一次公開呼叫之全部輸出經其 ctx 之出口與中止競速 | R13、R27 |
+| `rulebook_file.md` | 完成標記、暫存名與改名重試 | R18、R37 |
+| `rulebook_stream.md` | 宣告長度須等於實送位元組、使用端交來之函數型值(回呼型選項、下載串流之清理)、應用端交出之串流開啟或關閉失敗時服務照常 | R7、R36、R40 |
+| `rulebook_path.md` | 路徑是否位於資料夾內、讀不到狀態不等於不存在、相對路徑於呼叫當下定案 | R35、R39、R43 |
+| `rulebook_access.md` | 曝露與存取控制選項之收緊、一次嘗試之結局、靜態檔之路由不提供上傳暫存夾 | R26、R29、R41 |
+| `rulebook_auth.md` | 驗證通過前不得讀入、解壓、解析請求本體,不得發事件 | R38 |
 | `rulebook_module.md` | 盤點涵蓋實際執行之產物、獨立成檔之理由、單一匯出、檔名、匯出面最小化、列舉函數之層數 | R14、R20～R23、R34 |
-| `rulebook_test.md` | 以軸列舉之測試、測試用埠、test/ 之配置、pathUploadTemp、計時器之同步點、瀏覽器經 w-playwright、e2e 落地映射 | R8、R24、R25、R28、R30、R31、〈e2e 落地映射〉、〈服務與 port〉、〈契約映射〉、〈改動範圍 → e2e 檔〉、〈專案特有機制〉、〈已知缺口 / 待辦〉 |
+| `rulebook_test.md` | 以軸列舉之測試、test/ 之配置、pathUploadTemp、計時器之同步點 | R8、R25、R28、R30 |
+| `rulebook_test_e2e.md` | 測試用埠之配發、瀏覽器經 w-playwright、e2e 落地映射(服務與 port、契約映射、改動範圍 → e2e 檔、專案特有機制) | R24、R31、〈e2e 落地映射〉、〈服務與 port〉、〈契約映射〉、〈改動範圍 → e2e 檔〉、〈專案特有機制〉、〈已知缺口 / 待辦〉 |
 | `rulebook_breaking.md` | 破壞性變更紀錄 | 〈破壞性變更紀錄〉 |
 
 ## 目錄
@@ -34,7 +42,7 @@
 | 編號 | 規則 | 盤點方式 | 站點 | 缺口 |
 |---|---|---|---|---|
 | [R1](#r1-應用端可控值之屬性讀取一律在-try-內) | 應用端可控值之屬性讀取一律在 try 內 | grep | 7 類 | 0 |
-| [R2](#r2-寫入回應標頭之值一律經值域檢核) | 寫入回應標頭之值一律經值域檢核 | grep | 14 | 0 |
+| [R2](#r2-寫入回應標頭之值一律經值域檢核) | 寫入回應標頭之值一律經值域檢核 | grep | 15 | 0 |
 | [R3](#r3-codec-呼叫一律以嚴格模式取狀態) | codec 呼叫一律以嚴格模式取狀態 | grep | **7**(server/client/managerMergeSlices 6 + `encodeStrict` 內 1;序列化三站點 2026-11-19 收斂為 `encodeStrict`,見 R32) | 0(原 1 待 wsemi,2026-10-29 升 wsemi 1.9.29 後已解) |
 | [R4](#r4-數值選項一律經述詞--sink-上限) | 數值選項一律經述詞 + sink 上限 | grep | 述詞 14 + `rd.int` 6 + `iseint` 2 + `parseCount` 3 | 0 |
 | [R4b](#r4b-檢核與正規化須成對isp0intispint--cint) | 檢核與正規化須成對(`isp0int`/`ispint` → `cint`) | grep | 10 | 0 |
@@ -54,12 +62,12 @@
 | [R17](#r17-回前端之錯誤訊息不得含伺服器路徑與底層細節細節只進-error-事件) | 回前端之錯誤訊息不得含伺服器路徑與底層細節;細節只進 error 事件 | grep | 4 + 4 | 0 |
 | [R18](#r18-完成標記須證明其所指之內容新一代開始前舊標記須失效) | 完成標記須證明其所指之內容;新一代開始前舊標記須失效 | grep + 行為 | 4(含 `/slc` 之 done) | 0 |
 | [R19](#r19-不可信之外來值交出時須標明其可信度誰要拿它做危險操作誰處理只轉交者不得改寫) | 不可信之外來值交出時須標明其可信度;誰要拿它做危險操作誰處理,只轉交者不得改寫 | grep | 3 | 0 |
-| [R20](#r20-模組須有獨立成檔之理由只被一處引用且無理由者併回其唯一呼叫者) | 模組須有獨立成檔之理由;只被一處引用且無理由者併回其唯一呼叫者 | grep | 16 檔 | 0 |
-| [R23](#r23-匯出面須最小化未被模組外使用者不得匯出且每個匯出成員須說明其用途) | **匯出面須最小化**;未被模組外使用者不得匯出,且各成員須說明用途 | grep | 5 模組 19 成員 | 0 |
-| [R21](#r21-各-mjs-一律以單一-export-default-匯出要給多個成員就合併為一個物件) | 各 `.mjs` 一律以單一 `export default` 匯出(前提:先過 R23) | grep | 24 | 0 |
-| [R22](#r22-檔名須反映其全部匯出成員匯出多個成員者取集合概念不得取其中任一成員名) | 檔名須反映其全部匯出成員(前提:先過 R23 與 R21) | grep | 23 | 0 |
+| [R20](#r20-模組須有獨立成檔之理由只被一處引用且無理由者併回其唯一呼叫者) | 模組須有獨立成檔之理由;只被一處引用且無理由者併回其唯一呼叫者 | grep | 15 檔 | 0 |
+| [R23](#r23-匯出面須最小化未被模組外使用者不得匯出且每個匯出成員須說明其用途) | **匯出面須最小化**;未被模組外使用者不得匯出,且各成員須說明用途 | grep | 5 模組 | 0 |
+| [R21](#r21-各-mjs-一律以單一-export-default-匯出要給多個成員就合併為一個物件) | 各 `.mjs` 一律以單一 `export default` 匯出(前提:先過 R23) | grep | 23 | 0 |
+| [R22](#r22-檔名須反映其全部匯出成員匯出多個成員者取集合概念不得取其中任一成員名) | 檔名須反映其全部匯出成員(前提:先過 R23 與 R21) | grep | 17 | 0 |
 | [R24](#r24-測試用-port-一律自集中配發表取得不得手寫不得隨機不得衍生) | **測試用 port 一律自集中配發表取得**;不得手寫、隨機或衍生;**不再有固定的監聽埠(作業系統配發)** | `unit-ports` | **85 檔 151 port**(2026-12-29 重測;皆作業系統配發) | 0 |
-| [R25](#r25-test-根目錄只放測試檔非測試之共用-mjs-一律置於-testtools) | `test/` 根目錄只放測試檔;非測試之共用 mjs 置於 `test/tools/` | `ls` + `unit-ports` | **108 + 16**(2026-12-29 重測:`test/*.test.mjs` 108、`test/tools/*.mjs` 16) | 0 |
+| [R25](#r25-test-根目錄只放測試檔非測試之共用-mjs-一律置於-testtools) | `test/` 根目錄只放測試檔;非測試之共用 mjs 置於 `test/tools/` | `ls` + `unit-ports` | **110 + 16**(2027-01-01 重測:`test/*.test.mjs` 110、`test/tools/*.mjs` 16) | 0 |
 | [R26](#r26-曝露與存取控制選項有給而無效時須收緊並告知未給者依預設) | **曝露與存取控制選項有給而無效時須收緊並告知**;未給者依預設 | grep + 行為表 | 伺服端 6 選項 8 告知點 + 前端建構時拋錯 4(`url` 3、`apiName` 1) | 0 |
 | [R27](#r27-一次公開呼叫對外之全部輸出經其-ctx-之出口公開-promise-與中止競速) | **一次公開呼叫對外之全部輸出經其 ctx 之出口;公開 promise 與中止競速**(前端中止) | 位置鎖 + 行為表 | 出口 5 類 / 入口 3 方法 / error 站點 13 | 0 |
 | [R28](#r28-測試建構伺服器一律給-pathuploadtemp落-test_tmp案名測完即刪不得取預設值而於-repo-根建立-uploadtemp) | **測試建構伺服器一律給 pathUploadTemp**(落 test/_tmp/<案名>/,測完即刪) | 位置鎖(unit-ruleSites) | 126 站點(2026-12-25 重測,盤點指令之命中數、不計 `e2e-setup.mjs`) | 0 |
@@ -69,7 +77,7 @@
 | [R32](#r32-不可讀之值須由探針明確判定不得倚賴-wsemi-判斷函數是否拋錯) | **不可讀之值須由探針明確判定**;不得倚賴 wsemi 判斷函數是否拋錯(wsemi 1.9.69 起判斷函數回布林、只收原始值) | `unit-encodeStrict` + 行為表(`api-hostileValueProbe`)+ grep | 探針(2026-12-29 起為 wsemi `chkReadable`)呼叫 4 處(`encodeStrict` 1〔序列化三站點共用〕+ 下載欄位 1 + 串流辨識 2)、受保護站點 5(A1–A5)/ 判斷函數呼叫 98 行逐一歸類 | 0 |
 | [R33](#r33-診斷輸出console經單一出口-diag預設只輸出固定詞彙與安全摘要不輸出資料值) | **診斷輸出(console)經單一出口 `diag`(wsemi 之 `getDiag`);預設只輸出固定詞彙與安全摘要,不輸出資料值**(前端回應物件、後端錯誤原文、請求值、路徑);`opt.logDetail`／`opt.funLog` 還原細節或轉接 | 位置鎖(`unit-ruleSites` R33)+ 行為表(`api-consoleNoValues`、`e2e-consoleNoValues`) | 診斷站點 client 4 / server 16 / managerMergeSlices 7 / worker 4 | 0 |
 | [R34](#r34-wsemi-列舉函數須以設定物件明寫層數意圖) | **wsemi 列舉函數須以設定物件明寫層數意圖**(`fsGetFilesInFolder` 等第 2 參數自 wsemi 1.9.80 起為 `opt`,未給層數即窮舉);切片之列舉先比檔名才取狀態;worker 產物須重建 | grep + 差分行為(`unit-checkTotalHashLevel`) | wsemi 列舉函數 0(2026-12-29 起改用 `fs.readdirSync`)、暫存夾之列舉 2 | 0 |
-| [R35](#r35-路徑是否位於資料夾內一律以-wsemi-之-ispathinside-判定不自寫呼叫端交-optpath2026-11-30) | **路徑是否位於資料夾內一律以 wsemi `isPathInside` 判定**,不自寫;呼叫端交 `opt.path` | grep + 行為表(`api-pathTraversal`)+ `unit-ruleSites` R35 | 1(client 落點判定) | 0 |
+| [R35](#r35-路徑是否位於資料夾內一律以-wsemi-之-ispathinside-判定不自寫呼叫端交-optpath2026-11-30) | **路徑是否位於資料夾內一律以 wsemi `isPathInside` 判定**,不自寫;呼叫端交 `opt.path`,判定時用到檔案狀態者另交 `opt.fs` | grep + 行為表(`api-pathTraversal`、`unit-genIsInUploadTemp`)+ `unit-ruleSites` R35 | 2(client 落點判定、上傳暫存夾之判定) | 0 |
 | [R36](#r36-使用端交來之函數型值回呼型選項經-iscallbackfun下載串流之清理經-haspipe-與可讀之-destroy2026-12-03) | **使用端交來之函數型值**:回呼型選項經 `isCallbackFun`(可讀、非 async generator),下載串流之清理經 `hasPipe` 與可讀之 destroy(wsemi 1.9.96 起 `isfun` 以 `typeof` 判定) | `unit-isCallbackFun` + 行為表(`api-callbackOptions`)+ `unit-ruleSites` R36 | 回呼站點 4 + 串流站點 2 | 0 |
 | [R37](#r37-收取中之內容只寫入本次專用之暫存名收妥後才改名為正式名改名與刪除遇占用之重試由-retryonbusy-單一擁有2026-12-22) | **收取中之內容只寫入本次專用之暫存名,收妥後才改名為正式名**(切片、nodejs 下載);改名、刪除、合併結果之雜湊與合併完成標記之寫入,遇占用或開檔數過多之重試由 `retryOnBusy` 單一擁有 | grep + 行為表(`api-sliceParallel`、`api-downloadAtomic`、`unit-mergeBusy`、`unit-mergeUnreadable`)+ `unit-ruleSites` R37 | 8(三檔各改名 1、刪除 1;worker 之雜湊 1;合併後之寫 `.done` 1) | 0 |
 | [R38](#r38-驗證通過前不得讀入解壓解析請求本體不得發事件2026-12-23) | **驗證通過前不得讀入、解壓、解析請求本體,不得發事件**(六路由、`serverHapi` 外掛模式、自建伺服器之未命中請求);控制類三路由由套件於驗證後自行收取與解析 | grep + 行為表(`api-verifyBeforeBody`、`api-controlBody`、`api-overLimit`、`api-missRoute`)+ `unit-ruleSites` R38 | 8 | 0 |
@@ -77,6 +85,7 @@
 | [R40](#r40-應用端交出之串流開啟或關閉失敗時服務照常交出之當下即經-holdstreamread2026-12-25) | **應用端交出之串流開啟或關閉失敗時,服務照常**:交出之當下即經 `holdStreamRead`,且只由本套件關閉或經 `stream.pipeline` | grep + 行為表(`api-downloadStreamFail`)+ `unit-ruleSites` R40 | 3(另 `stream.pipeline` 1,已涵蓋) | 0 |
 | [R41](#r41-靜態檔之路由不提供上傳暫存夾2026-12-29) | **靜態檔之路由不提供上傳暫存夾**:夾本身與其內任何項目皆同檔案不存在(404);以實際位置判定 | grep + 行為表(`api-staticUploadTemp`)+ `unit-ruleSites` R41 | 1 | 0 |
 | [R42](#r42-停止伺服器時收尾背景工作2026-12-29) | **停止伺服器時收尾背景工作**:送出等待中之切片回應、不啟動新合併、等候進行中之合併(有時限) | grep + 行為表(`api-serverStop`)+ `unit-ruleSites` R42 | 延遲 1、合併 1 | 0 |
+| [R43](#r43-使用端所給之相對路徑於呼叫當下定案2027-01-01) | **使用端所給之相對路徑於呼叫當下定案**:先檢核原字串再以 `path.resolve` 轉為絕對路徑,其後只用絕對路徑;訊息維持原字串 | grep + 行為表(`api-pathFixedAtCall`)+ `unit-ruleSites` R43 | 4 | 0(已知限制 1:`fdDownload` 於沒有 `process.getBuiltinModule` 之 Node) |
 
 > **第十二輪之總結(2026-10-13)**:起因為 w-serv-hapi 之 agent 提出之外部建議四項(上傳管線不判接聽者即落檔、verifyConn 非函數即全放行、serverHapi 模式之 stop、corsOrigins 文件)。四項事實全屬實,但三項修法各撞既有設計(建構期失敗不拋出之通道、R12 之單一擁有者、merge-slices-get S3 之冪等、hapi 無移除路由 API)。方案經三份獨立複審(Claude Opus 5.5 ×2、Codex GPT-6.1-Sol ×1,各自於 HEAD 之 worktree 實跑)擴充為七個變更單元:**R12 延伸至上傳管線**(閘門 4 站點 + admit 期間中斷之補判 2 站點,後者為複審發現之既有缺陷:handler 永不終結、/slc 漏 fd)、合併佇列在途消費之跨實例隔離(複審發現)、**新立 R26**(verifyConn、corsOrigins、useInert、pathStaticFiles)、文件。外部建議之 #3 只補文件,改行為列下輪提案。逐條核對見當輪之 `tmp/r12-複審彙整.md`,定案方案見 `tmp/r12-全盤.md` §9。
 > 帳本自身之錯誤 2 件:R25 之執行指令 `--timeout 60000` 過期(package.json 為 180000)、`unit-ruleSites` 之「帳本須涵蓋全部規則」清單只列到 R18(R19–R25 缺頁不會紅);皆已更正。另 `tmp/measure_sites.mjs` 仍讀第十一輪併檔前之 `buildDownloadSource.mjs` 而無法執行,本輪以 `tmp/r12/sites.mjs`(同 `readCode` 剝註解規則、保留行號)產生逐站點清單。

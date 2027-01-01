@@ -1,16 +1,14 @@
 import assert from 'assert'
 import events from 'events'
-import wAbortScope from '../src/abortScope.mjs'
-
-
-let { isAbortSignal, genAbortScope } = wAbortScope
+import isAbortSignal from 'wsemi/src/isAbortSignal.mjs'
+import genAbortScope from '../src/genAbortScope.mjs'
 
 
 /**
- * unit: 一次公開呼叫之中止範圍(對應 src/abortScope.mjs, 規則帳本 R27)
+ * unit: 一次公開呼叫之中止範圍(對應 src/genAbortScope.mjs, 規則帳本 R27), 與 opt.signal 之型別判定(wsemi 之 isAbortSignal, 鎖住本套件所依賴之契約)
  *
  * 本模組是 client 中止語意之底層: 入口競速(ctx.run)、getToken 之出口(ctx.callApp)、可中止之退避、合併輪詢之停止皆建立於其上。
- * 本檔鎖住其契約(依 src/abortScope.mjs 之 JSDoc):
+ * 本檔鎖住其契約(依 src/genAbortScope.mjs 之 JSDoc):
  *   - 未給 signal(undefined、null)為永不中止之範圍: 不建 AbortController、signal 為 undefined、race 直通、delay 即一般之延遲
  *     —— 使未使用中止之既有呼叫其行為與交給 axios 之組態皆與未支援中止前相同
  *   - 已中止之 signal: 範圍一建立即為中止, race 不呼叫所給函數、以 reason 拒絕
@@ -62,6 +60,26 @@ describe('unit-abortScope', function() {
         it('非 AbortSignal 者為 false, 含誤把 AbortController 本身當成 signal 給入', function() {
             for (let v of [undefined, null, 0, 1, '', 'x', true, {}, [], () => {}, new AbortController(), { aborted: 'false', addEventListener() {}, removeEventListener() {} }, { aborted: false }]) {
                 assert.strict.deepEqual(isAbortSignal(v), false, `${Object.prototype.toString.call(v)}`)
+            }
+        })
+
+        it('只具有相同成員而非 AbortSignal 者、以 AbortSignal.prototype 為原型之一般物件、讀取即拋錯者皆為 false, 且不拋錯', function() {
+            let members = { reason: undefined, addEventListener() {}, removeEventListener() {} }
+            let revoked = Proxy.revocable(new AbortController().signal, {})
+            revoked.revoke()
+            let boom = () => {
+                throw new Error('boom')
+            }
+            for (let [name, v] of Object.entries({
+                '成員齊備, 未中止': { aborted: false, ...members },
+                '成員齊備, 已中止': { aborted: true, ...members },
+                'EventTarget 加 aborted': Object.assign(new EventTarget(), { aborted: false }),
+                '原型為 AbortSignal.prototype': Object.create(AbortSignal.prototype),
+                '已撤銷之 Proxy': revoked.proxy,
+                '讀取 aborted 即拋錯': Object.defineProperty({ ...members }, 'aborted', { get: boom }),
+                '任何讀取皆拋錯之 Proxy': new Proxy({}, { get: boom, getPrototypeOf: boom }),
+            })) {
+                assert.ok(isAbortSignal(v) === false, name)
             }
         })
 
@@ -357,9 +375,7 @@ describe('unit-abortScope', function() {
         }
 
         it('補 name 為 AbortError 之錯誤, race 以之拒絕(拒絕值不為 undefined)', async function() {
-            let sig = fakeAbortedSignal()
-            assert.strict.deepEqual(isAbortSignal(sig), true)
-            let scope = genAbortScope(sig)
+            let scope = genAbortScope(fakeAbortedSignal())
             let rs = scope.reason()
             assert.strict.notDeepEqual(rs, undefined)
             assert.strict.deepEqual(rs.name, 'AbortError')

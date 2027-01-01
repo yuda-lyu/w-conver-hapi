@@ -315,6 +315,34 @@ window.encodeURIComponent = function(v) {
         assert.strict.deepEqual(dl.n, 0)
     })
 
+    it('取自另一窗框(iframe)之 AbortSignal: 視同 AbortSignal; 未中止者照常完成, 處理中中止者立即以其 reason 拒絕、0 則事件', async function() {
+        let { page } = await openPage()
+        let r = await page.evaluate(async() => {
+            let el = document.createElement('iframe')
+            document.body.appendChild(el)
+            let W = el.contentWindow
+            let acDone = new W.AbortController()
+            let ac = new W.AbortController()
+            let rec = window.genRec(ac.signal)
+            let wo = window.mk(rec)
+            let done = await window.settle(wo.execute('f', {}, null, { signal: acDone.signal }), acDone.signal)
+            let p = window.settle(wo.execute('slow', {}, null, { signal: ac.signal }), ac.signal)
+            setTimeout(() => rec.abort(ac), 200)
+            let x = await p
+            let lag = Date.now() - rec.tAbort
+            return { bOther: ac.signal instanceof AbortSignal, done, x, lag, sum: rec.sum() }
+        })
+        for (let i = 0; i < 100 && sv.exec.done < 2; i++) {
+            await w.delay(50) //伺服端之應用端照常執行完畢(C11), 須等其結束, 否則計入下一案
+        }
+        assert.strict.deepEqual(sv.exec, { calls: 2, done: 2 })
+        assert.strict.deepEqual(r.bOther, false) //前提: 確為他窗框之型別
+        assert.strict.deepEqual(r.done, { ok: true, v: { v: 'f' } })
+        assert.strict.deepEqual({ ok: r.x.ok, isReason: r.x.isReason, name: r.x.name }, { ok: false, isReason: true, name: 'AbortError' })
+        assert.strict.deepEqual(r.lag < 300, true, `中止至拒絕 ${r.lag}ms`)
+        assert.strict.deepEqual(r.sum.events.total, 0)
+    })
+
     it('execute: 伺服端處理中中止(XHR 中止)→ 立即以 reason 拒絕、0 則事件; 伺服端之應用端照常執行完畢(C11 結果未知)', async function() {
         let { page } = await openPage()
         let r = await page.evaluate(async() => {

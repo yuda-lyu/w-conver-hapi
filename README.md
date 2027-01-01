@@ -417,11 +417,35 @@ await wos.stop()
 - 一個上傳暫存夾只供一個行程之一個伺服器使用:多個行程(含叢集之各工作行程)或同一行程之多個伺服器須各給一個。共用者會互相改寫、刪除對方合併中之檔案,而使上傳失敗。同一檔案之各切片請求須到達同一個伺服器。
 - 本套件不清除夾內之檔案:被放棄之上傳所留之切片、已完成之合併檔與狀態檔皆留存,供續傳與去重使用。請由應用端定期清理,依修改時間刪除確定已結束者;上傳可能仍在進行者不得刪除。
 - 夾內之檔案不經靜態檔案之路由提供,即使`pathStaticFiles`包含該夾。
-- 可以是指向既有資料夾之目錄連結。
+- 可以是指向既有資料夾之目錄連結,上層資料夾為連結者亦可。
+
+### 相對路徑
+
+相對路徑以呼叫當下之工作目錄為準,其後切換工作目錄(`process.chdir`)者不受影響:`pathUploadTemp`與`pathStaticFiles`為建構伺服器時,前端之`fdDownload`為呼叫`download`時。
+
+### 自行提供靜態檔案(`genIsInUploadTemp`)
+
+給予`serverHapi`者,靜態檔案由使用端自行提供。靜態夾包含上傳暫存夾時,須自行擋下暫存夾內之檔案,否則他人上傳之檔案可由網址取得。`genIsInUploadTemp`產生其判定函數,與本套件自建伺服器所用者相同:
+
+```alias
+import path from 'path'
+import genIsInUploadTemp from 'w-conver-hapi/src/genIsInUploadTemp.mjs'
+
+//兩引數為給予本套件之pathUploadTemp(未給者給undefined, 取相同之預設)與靜態夾
+let isInUploadTemp = genIsInUploadTemp('./uploadTemp', '.')
+
+//引數為靜態夾內之項目, 相對路徑以靜態夾為準; 無從判定者(如被其他程式占用)為true
+console.log(isInUploadTemp('uploadTemp/abc_0'))
+// => true
+console.log(isInUploadTemp(path.resolve('package.json')))
+// => false
+```
+
+資料夾之網址若由伺服器改送其`index.html`,該`index.html`亦須一併判定。
 
 ### 停止伺服器
 
-`await wos.stop()`不再受理新請求,等待在途請求與進行中之合併結束後才返回,上限約5秒;逾時者發一則`error`事件即返回,不強制終止。給予`serverHapi`而由外部停止該伺服器者不經此處置。
+`await wos.stop()`不再受理新請求,等待在途請求與進行中之合併結束後才返回,上限約5秒;逾時者發一則`error`事件即返回,不強制終止。停止失敗之`error`事件,第1個引數為訊息字串,第2個引數為原錯誤(已遮罩帳號、密碼等),可由其`code`判斷原因。給予`serverHapi`而由外部停止該伺服器者不經此處置。
 
 ## Diagnostic output (console)
 Behavior change since 2.1.43. The console output of both parts (client in browser or nodejs, and server) goes through one exit built on wsemi's `getDiag`. By default it prints only fixed phrases and safe summaries: the error class and a whitelisted error code (`{ errType, errCode }`), `chunkNo`/`chunkTotal` (which slice of how many), and the shape (types and key names, never values) of an unexpected response. Response objects, error messages, stacks, request values (`queueId`, `packageId`, file names) and server paths are no longer printed. The retry hints (`wait 1.0(second) to retry...`, `retry n=1...`) and `Server running at: <uri>` are unchanged. Details still reach the application through the `error` event and the rejected values, as before.
@@ -446,6 +470,14 @@ Versions after 2.1.86. The server constructor reports two more things through th
 * `debug: true` (server, default `false`) reports each option which is invalid and replaced by its default, for example `[w-conver-hapi WConverhpServer] invalid opt.sizeMsg: must be a positive integer, using default 104857600`, and each unknown option name, for example `[w-conver-hapi WConverhpServer] invalid opt.verifyconn: unknown option, ignored`. The given values are never printed, and each option is reported once per process.
 
 ## Breaking changes
+Versions after 2.1.92. Nothing changes as long as `url` of the client has exactly two slashes after `http:` or `https:`, `signal` is an `AbortSignal` of the browser or of nodejs, and your program does not change its working directory. The options, the routes, the event names and the packets are unchanged, and clients and servers of both sides of this change work together.
+
+* **A `url` without exactly two slashes after the protocol is rejected at construction (client)**: `http:a.com`, `http:/a.com`, `http:///a.com` and the same with `\` get the fixed message `invalid opt.url: must be an http: or https: URL string without a query or fragment`. In a browser a relative address which starts with `///`, `/\` or `\\` is rejected too. These used to be accepted, and in a browser `http:a.com` could mean a path of the host of the page instead of the host `a.com`. Write `http://a.com`. Relative addresses such as `/`, `./` and `//a.com` are accepted as before.
+* **An object which only looks like an `AbortSignal` is rejected (client)**: `signal` must be a real `AbortSignal`, from `AbortController`, `AbortSignal.timeout` and so on, also of another window or frame. Any other object gets `invalid opt.signal: must be an AbortSignal` with one `error` event, even when it has `aborted` and `addEventListener`. Such objects, for example of an older polyfill package, used to be accepted. What to do: give the signal of the `AbortController` of the browser or of nodejs.
+* **Relative paths are fixed when they are given (client and server)**: `pathUploadTemp` and `pathStaticFiles` are resolved when the server is constructed, and `fdDownload` when `download` is called. They used to be resolved each time a file was read or written, so after `process.chdir` files were written to, and served from, a folder of the same name under the new working directory. In nodejs before 20.16 and 22.3, `fdDownload` is still resolved later. On Linux and macOS, `..` in a relative path now goes back one name of the path as written: `link/../x` is `x` beside the link, and no longer `x` beside the folder the link points to. What to do: when your program changes its working directory and relied on the later folder, give an absolute path.
+* **The response of `execute` is not compressed (server)**: it is always sent with `Content-Encoding: identity` and `Content-Length`. With a newer version of `mime-db` (1.54.0), which is installed together with hapi, the server compressed it, and the progress of the download stayed at 0. What to do: when you need compression, use a reverse proxy in front of the server.
+* **Three reason texts are fixed phrases (client and server)**: the reason after `input can not be serialized: ` of a `download` whose `fileId` can not be serialized, and the reason of a merge which failed because the merged file could not be renamed or read (now `operation failed (code EBUSY)` with the code of the system). They used to be the message of the JavaScript engine, or `can not read the state of the upload files`.
+
 Versions after 2.1.91. Nothing changes as long as you do not send a `Buffer`, a `DataView` or a typed array other than `Uint8Array` and `Uint16Array`. The options, the routes and the event names are unchanged.
 
 * **Every typed array, `DataView` and `Buffer` arrives as the same type (client and server)**: they are sent as binary data, also inside objects and arrays, and are not counted by `maxNodes`. Before, only `Uint8Array`, `Uint16Array` and `ArrayBuffer` were; the others arrived as ordinary objects (a `Buffer` as `{ type: 'Buffer', data: [...] }`), and `BigInt64Array` and `BigUint64Array` were rejected. A `Buffer` arrives as a `Buffer` in nodejs and as a `Uint8Array` where `Buffer` does not exist, as in a browser page. What to do: remove code which converts such objects back, and update the client and the server together. A side of a previous version can not read these types: a previous server answers `invalid request packet`, and the call of a previous client fails with an error which starts with `invalid packet from server`. All other values still work between this version and previous ones.

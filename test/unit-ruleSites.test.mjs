@@ -100,7 +100,7 @@ describe('unit-ruleSites', function() {
         }
     })
 
-    it('R1 已套之清理站點: callStreamRead(destroyStreamRead 所用者)、hasPipe、isStreamRead 與 countErrorListener 之讀取須在 try 內', function() {
+    it('R1 已套之清理站點: callStreamRead(destroyStreamRead 所用者)、hasPipe、isStreamRead 與 countErrorListener 之讀取須在 try 或 pm2resolve 內', function() {
         //自第十一輪起併入其唯一呼叫者 WConverhpServer(帳本 R20);
         //本條鎖的是「屬性讀取在 try 內」這件事, 與它住在哪個檔無關, 故錨點改取各自之函式區段
         let d = sect('destroyStreamRead')
@@ -108,7 +108,8 @@ describe('unit-ruleSites', function() {
         //2026-12-03(帳本 R36): pipe 之讀取改經 hasPipe(其內自有 try); 2026-12-25(帳本 R40): destroy 之讀取改經 callStreamRead(其內自有 try); 斷言之意不變: 屬性讀取須在 try 內
         assert.strict.deepEqual(/\bv\s*(\.|\?\.|\[)/.test(d), false, 'destroyStreamRead 不得自行讀取串流之屬性(第四輪 #31 之修正)')
         let c = sect('callStreamRead')
-        assert.strict.deepEqual(c.indexOf('try') > 0 && c.indexOf('try') < c.indexOf('v[name]'), true, 'callStreamRead 之 try 須包住屬性讀取')
+        //2027-01-01: callStreamRead 改以 wsemi 之 pm2resolve 攔同步拋錯與拒絕, 斷言之意不變: 屬性讀取須在其攔截範圍內
+        assert.strict.deepEqual(c.indexOf('pm2resolve(async() => {') > 0 && c.indexOf('pm2resolve(async() => {') < c.indexOf('v[name]') && c.indexOf('v[name]') < c.indexOf('})()'), true, 'callStreamRead 之 pm2resolve 須包住屬性讀取')
 
         //2026-12-26: instanceof 讀取原型(代理物件可於此拋錯), 監聽數讀取物件自身之狀態, 皆須在 try 內
         for (let [fn, key] of [['isStreamRead', 'v instanceof stream.Readable'], ['countErrorListener', 'v instanceof EventEmitter']]) {
@@ -124,9 +125,12 @@ describe('unit-ruleSites', function() {
         assert.strict.deepEqual(h.indexOf('chkReadable(p)') > h.indexOf('v.pipe') && h.indexOf('isfun(p)') > h.indexOf('chkReadable(p)'), true, 'hasPipe 須先探針再 isfun(R32)')
     })
 
-    it('R2 寫入回應標頭之站點須為 14(路由 8 + 併入之 responseU8aStream / WithError 共 6)', function() {
+    it('R2 寫入回應標頭之站點須為 15(路由 8 + 併入之 responseU8aStream / WithError 共 7)', function() {
         let re = /\.header\('|\.type\(/g
-        assert.strict.deepEqual(countAll(src.server, re), 14, `R2 ${hint}`)
+        assert.strict.deepEqual(countAll(src.server, re), 15, `R2 ${hint}`)
+
+        //2027-01-01 14 → 15: 送出二進位本體之三處(responseU8aStream、/dwgf、/dw)皆須指明不壓縮, 否則型別為可壓縮者由 hapi 壓縮並移除 Content-Length, 前端之下載進度恆為 0
+        assert.strict.deepEqual([countAll(src.server, /\.header\('Content-Encoding', 'identity'\)/g), countAll(src.server, /\.header\('Content-Length', /g)], [3, 3], `R2 帶 Content-Length 者須一併指明不壓縮 ${hint}`)
     })
 
     it('R2 Return-Msg 須經值域檢核: 訊息可回顯請求端可控字串, 不合法者須略過該標頭而非使回應失敗(#25)', function() {
@@ -276,6 +280,7 @@ describe('unit-ruleSites', function() {
         //2026-12-23(帳本 R38)29 → 28: server 之 failPayload 移除(−1); 控制類路由之無效封包改由 readControl 以固定詞彙之原因通報, 不取外來錯誤之訊息
         //2026-12-24 28 → 27: server 之 invalid mode 回覆不再帶請求值(−1; 帳本 R17)
         //同日 27 → 28: /slc 接收時未預期之例外(+1; 帳本 R5、R17)
+        //2027-01-01 總數不變: client 之控制封包序列化改用 wsemi 之 o2j, 其原因為固定文字, 不取外來錯誤之訊息(−1); fdDownload 建立失敗之訊息還原使用端所給之路徑(+1, R43)
         assert.strict.deepEqual(nGood, 28, `R10 站點數 ${hint}`)
     })
 
@@ -421,7 +426,8 @@ describe('unit-ruleSites', function() {
         for (let k of ['client', 'mmg', 'csh', 'cth']) {
             assert.strict.deepEqual(countAll(src[k], /\bispm\(/g), 0, `R12 ${k} 不得以 ispm 判定 ${hint}`)
         }
-        assert.strict.deepEqual(countAll(src.server, /pm2resolve/g), 0, 'R12 不得改用 pm2resolve(其對 reason 為 cancelled 者之特例會改變事件文字)')
+        assert.strict.deepEqual(countAll(conn, /pm2resolve/g), 0, 'R12 不得改用 pm2resolve(其對 reason 為 cancelled 者之特例會改變事件文字)')
+        assert.strict.deepEqual([countAll(src.server, /\bpm2resolve\(/g), countAll(sect('callStreamRead'), /\bpm2resolve\(/g)], [1, 1], `R12 pm2resolve 只得用於捨棄結果之處 ${hint}`)
     })
 
     it('R11 監聽器須為同步之契約須寫在建構函數之 JSDoc 內', function() {
@@ -574,7 +580,7 @@ describe('unit-ruleSites', function() {
         assert.strict.deepEqual(countAll(c, /ctx\.scope\.onAbort\(/g), 2, 'R27 合併輪詢與 getToken 之時限計時器須於中止時停止')
 
         //nodejs 下載之落檔: 已中止者不建檔、建檔後之中止於 abort() 之同步期間即刪不完整檔(拒絕當下即無殘檔; 「取消後立刻重下載」時不截斷、不刪到新檔)
-        assert.strict.deepEqual(c.includes(`saveStreamToFile(streamRecv, get(opt, 'fdDownload', ''), filename, ctx.scope)`), true, 'R27 nodejs 落檔須帶本呼叫之中止範圍')
+        assert.strict.deepEqual(c.includes(`saveStreamToFile(streamRecv, get(opt, 'fdDownload', ''), filename, ctx.scope, get(opt, 'fdGiven', ''))`), true, 'R27 nodejs 落檔須帶本呼叫之中止範圍')
         let iSave = c.indexOf('async function saveStreamToFile(')
         let iChk = c.indexOf('scope.isAborted()', iSave)
         let iCreate = c.indexOf(`fs.createWriteStream(fpTemp, { fd: fs.openSync(fpTemp, 'wx') })`, iSave)
@@ -595,9 +601,10 @@ describe('unit-ruleSites', function() {
         let iPre = c.lastIndexOf('if (ctx.scope.isAborted())', iClick)
         assert.strict.deepEqual(iDb > 0 && iTok > iDb && iPre > iTok && iPre < iClick, true, 'R27 downloadBrowser 須於取 token 之後、a.click() 之前判中止')
 
-        //中止範圍之單一擁有者為 src/abortScope.mjs(帳本 R20 之 B: 有獨立單元測試)
-        assert.strict.deepEqual(c.includes(`import wAbortScope from './abortScope.mjs'`), true, 'R27 client 須自 src/abortScope.mjs 取得中止範圍')
-        assert.strict.deepEqual(countAll(c, /new AbortController\(|addEventListener\('abort'/g), 0, 'R27 client 不得自行建立 AbortController 或掛 abort 監聽(由 abortScope 擁有)')
+        //中止範圍之單一擁有者為 src/genAbortScope.mjs(帳本 R20 之 B: 有獨立單元測試); opt.signal 之型別判定為 wsemi 之 isAbortSignal
+        assert.strict.deepEqual(c.includes(`import genAbortScope from './genAbortScope.mjs'`), true, 'R27 client 須自 src/genAbortScope.mjs 取得中止範圍')
+        assert.strict.deepEqual(c.includes(`import isAbortSignal from 'wsemi/src/isAbortSignal.mjs'`), true, 'R27 opt.signal 之型別須以 wsemi 之 isAbortSignal 判定')
+        assert.strict.deepEqual(countAll(c, /new AbortController\(|addEventListener\('abort'/g), 0, 'R27 client 不得自行建立 AbortController 或掛 abort 監聽(由 genAbortScope 擁有)')
     })
 
     it('R5 擁有者鎖(有分辨力者): 六路由之 verifyConn 與 handler 事件只由 admit 發; client「一次嘗試失敗」之事件只由 attemptFailed 發, 呼叫點恰為 callApi 迴圈與 checkMerging', function() {
@@ -671,11 +678,11 @@ describe('unit-ruleSites', function() {
         //行為面之保護見 test/unit-mergeGeneration.test.mjs 與 test/api-uploadMergeIntegrity.test.mjs; 本條鎖住結構
         let ms = readCode('src/mergeSlices.mjs')
         assert.strict.deepEqual(countAll(ms, /writeFileSync/g), 0, `R18 worker 不得寫任何狀態標記 ${hint}`)
-        assert.strict.deepEqual(countAll(ms, /retryOnBusy\(\(\) => hashFile\(fpOut\)\)/g), 1, `R18、R37 worker 須回傳合併檔之雜湊供核對, 且遇占用時重試 ${hint}`)
+        assert.strict.deepEqual(countAll(ms, /retryOnBusy\(\(\) => fsGetFileXxHash\(fpOut\)\)/g), 1, `R18、R37 worker 須回傳合併檔之雜湊供核對, 且遇占用時重試 ${hint}`)
         assert.strict.deepEqual(countAll(src.mmg, /writeFileSync\(ps\.fpd/g), 2, `R18 .done 之寫入者須恰為 2(合併後核對相符、verifyAndMark 核對相符) ${hint}`)
         assert.strict.deepEqual(countAll(src.mmg, /await retryOnBusy\(\(n\) => \(n === 1 \? fs\.writeFileSync\(ps\.fpd, '', 'utf8'\) : verifyAndMark\(fileHash, ps\)\)\)/g), 1, `R18、R37 合併完成後之 .done 須遇占用時重試, 且重試者須重新核對合併檔 ${hint}`)
         assert.strict.deepEqual(countAll(src.mmg, /\bverifyAndMark\(/g), 2, `R18 核對後隨即寫 .done 之唯一實作 verifyAndMark 之使用處(verifyMerged、合併完成後之重試) ${hint}`)
-        assert.strict.deepEqual(countAll(src.mmg, /h = await hashFile\(ps\.fp\)\r?\n\s+if \(h === fileHash\) \{\r?\n\s+fs\.writeFileSync\(ps\.fpd, '', 'utf8'\)\r?\n/g), 1, `R18 verifyAndMark 於雜湊相符之次行即寫 .done, 兩者之間不得有其他敘述 ${hint}`)
+        assert.strict.deepEqual(countAll(src.mmg, /h = await fsGetFileXxHash\(ps\.fp\)\r?\n\s+if \(h === fileHash\) \{\r?\n\s+fs\.writeFileSync\(ps\.fpd, '', 'utf8'\)\r?\n/g), 1, `R18 verifyAndMark 於雜湊相符之次行即寫 .done, 兩者之間不得有其他敘述 ${hint}`)
         assert.strict.deepEqual(countAll(src.mmg, /await renameFile\(ps\.fpm, ps\.fp\)/g), 1, `R18 合併檔之正式名須只由 rename 產生 ${hint}`)
         assert.strict.deepEqual(countAll(src.mmg, /renameFile\(/g), 1, `R18 改名站點須恰一處(合併檔之發布) ${hint}`)
         assert.strict.deepEqual(countAll(src.mmg, /await removeStateFile\(ps\.fpd\)/g), 1, `R18 新一代合併前須使舊 .done 失效 ${hint}`)
@@ -708,18 +715,21 @@ describe('unit-ruleSites', function() {
         assert.strict.deepEqual(countAll(src.client, /retryOnBusy\(\(\) => fs\.unlinkSync\(fpTemp\), \{ background: true \}\)/g), 1, 'R37 下載端刪除本次之暫存檔, 且於背景重試')
     })
 
-    it('R19、R20、R33 wsemi 已有之函數不於本庫另存一份: pickDiagOpt、encodeRfc5987 自 wsemi 匯入; 檔名淨化之字元規則由 wsemi 之 sanitizeFileName 判定, 且只經 sanitizeFilename 使用', function() {
+    it('R19、R20、R33 wsemi 已有之函數不於本庫另存一份: pickDiagOpt、encodeRfc5987 自 wsemi 匯入; 檔名淨化、回呼與中止訊號之判定、檔案雜湊亦同', function() {
         //why: 同一規則兩份實作即各自演進(本庫原三份皆於 wsemi 另有較完整者, 如裝置名 COM0、CONIN$、NUL .txt)
         let fds = fs.readdirSync('src')
-        assert.strict.deepEqual(fds.filter((v) => /^(diagOpt|encodeRfc5987)\./.test(v)), [], 'src 不得另存 diagOpt、encodeRfc5987')
+        let own = ['diagOpt', 'encodeRfc5987', 'sanitizeFilename', 'isCallbackFun', 'hashFile']
+        assert.strict.deepEqual(fds.filter((v) => own.includes(v.split('.')[0])), [], `src 不得另存 ${own.join('、')}`)
         for (let k of ['client', 'server']) {
             assert.strict.deepEqual(src[k].includes(`import pickDiagOpt from 'wsemi/src/pickDiagOpt.mjs'`), true, `R33 ${k} 之 pickDiagOpt 須自 wsemi 匯入`)
         }
         assert.strict.deepEqual(src.server.includes(`import encodeRfc5987 from 'wsemi/src/encodeRfc5987.mjs'`), true, 'R19 server 之 encodeRfc5987 須自 wsemi 匯入')
 
-        //wsemi 之 sanitizeFileName 對 DEL、結尾分隔字元與空字串之預設較寬或契約不同(帳本 R19), 直接使用即放寬
+        //檔名淨化之站點: 前端落地前(無可用檔名者為 unknown)、伺服端之 filenameSafe(無可用檔名者為空字串, 不得代為發明檔名)
         let used = fds.filter((v) => v.endsWith('.mjs')).filter((v) => /sanitizeFileName\(|sanitizeFileName\.mjs/.test(readCode(`src/${v}`)))
-        assert.strict.deepEqual(used, ['sanitizeFilename.mjs'], 'R19 wsemi 之 sanitizeFileName 只得於 src/sanitizeFilename.mjs 使用')
+        assert.strict.deepEqual(used, ['WConverhpClient.mjs', 'WConverhpServer.mjs'], 'R19 檔名淨化之站點')
+        assert.strict.deepEqual([countAll(src.client, /\bsanitizeFileName\(/g), countAll(src.client, /return sanitizeFileName\(b642str\(fn\)\)/g)], [1, 1], 'R19 前端之檔名淨化須恰一處')
+        assert.strict.deepEqual([countAll(src.server, /\bsanitizeFileName\(/g), countAll(src.server, /let filenameSafe = sanitizeFileName\(filename, \{ def: '' \}\)/g)], [1, 1], 'R19 伺服端之檔名淨化須恰一處, 且預設為空字串')
     })
 
     it('R29 一次嘗試之結局不得以外來值之形狀判定; 不需重試以自建包裝之參照識別; 成功須以肯定式證明(2026-10-14)', function() {
@@ -870,6 +880,17 @@ describe('unit-ruleSites', function() {
         assert.strict.deepEqual(countAll(c, /^import isPathInside from 'wsemi\/src\/isPathInside\.mjs'\r?$/mg), 1, 'R35 client 靜態匯入 wsemi isPathInside 恰一處')
         assert.strict.deepEqual(countAll(c, /cImIsPathInside|import\([^\n]*isPathInside/g), 0, 'R35 client 不得另以動態匯入引用 isPathInside')
         assert.strict.deepEqual(countAll(c, /isPathInside\(fdReal, fp, \{ path \}\)/g), 1, 'R35 落點判定以實際路徑 fdReal 為基準呼叫一次, 並交 nodejs 分支匯入之 path')
+        //伺服端之站點: 含 includeSelf、byFile 者另須取得 fs; 未交者 wsemi 以 process.getBuiltinModule 取得, 沒有該函數之執行環境即拋錯, 而拋錯者一律視為在暫存夾內 —— 全部靜態檔皆得 404
+        let gi = readCode('src/genIsInUploadTemp.mjs')
+        let calls = {}
+        for (let fn of fds) {
+            let k = countAll(stripCode(`src/${fn}`), /\bisPathInside\(/g)
+            if (k > 0) {
+                calls[fn] = k
+            }
+        }
+        assert.strict.deepEqual(calls, { 'WConverhpClient.mjs': 2, 'genIsInUploadTemp.mjs': 4 }, 'R35 isPathInside 之站點') //client 之二處(正式名與暫存名)只以字串判定(不帶 byFile), 不需 fs
+        assert.strict.deepEqual([countAll(gi, /let inject = \{ path, fs \}/g), countAll(gi, /let o = \{ includeSelf: true, byFile: true, \.\.\.inject \}/g), countAll(gi, /isPathInside\([ab], [ab], o\)/g), countAll(gi, /isPathInside\([^\n]*, \.\.\.inject \}\)/g)], [1, 1, 2, 2], 'R35 伺服端各站點皆須交 path 與 fs')
         let ver = JSON.parse(fs.readFileSync('package.json', 'utf8')).dependencies.wsemi
         let m = /^\^(\d+)\.(\d+)\.(\d+)$/.exec(ver)
         let n = m === null ? 0 : Number(m[1]) * 1000000 + Number(m[2]) * 1000 + Number(m[3])
@@ -887,7 +908,6 @@ describe('unit-ruleSites', function() {
             'WConverhpClient.mjs': 1, //drainResponse(axios 回應之 resume)
             'WConverhpServer.mjs': 4, //hasPipe、callStreamRead、responseU8aStreamWithError 之 opt.diag(套件自傳)、procApp 之 funThen(套件自傳)
             'managerMergeSlices.mjs': 5, //diagOf、funLog、funConsume、isStopping、onMerge(皆由伺服器傳入)
-            'isCallbackFun.mjs': 1,
             'retryOnBusy.mjs': 1, //平台計時器之 unref
         }
         let fds = fs.readdirSync('src').filter((v) => v.endsWith('.mjs'))
@@ -900,7 +920,7 @@ describe('unit-ruleSites', function() {
         assert.strict.deepEqual(d.includes('callStreamRead(v, \'destroy\', [])'), true, 'R36 destroyStreamRead 之 destroy 須經 callStreamRead')
         assert.strict.deepEqual(sect('holdStreamRead').includes('callStreamRead(v, \'on\', [\'error\', fun])'), true, 'R36 holdStreamRead 之 on 須經 callStreamRead')
         assert.strict.deepEqual(countAll(src.server, /\bcallStreamRead\(/g), 3, `R36 callStreamRead: 定義、holdStreamRead、destroyStreamRead ${hint}`)
-        assert.strict.deepEqual(/try \{\s+let f = v\[name\]\s+if \(chkReadable\(f\) === '' && isfun\(f\)\) \{\s+let r = Reflect\.apply\(f, v, args\)[^\n]*\s+if \(r !== v\) \{\s+Promise\.resolve\(r\)\.catch\(\(\) => \{\}\)\s+\}\s+\}\s+\}\s+catch \(err\) \{\}/.test(sect('callStreamRead')), true, 'R36 callStreamRead 之方法只讀一次且先判可讀, 呼叫判定過之值, 拋錯與拒絕者略過')
+        assert.strict.deepEqual(/pm2resolve\(async\(\) => \{\s+let f = v\[name\]\s+if \(chkReadable\(f\) === '' && isfun\(f\)\) \{\s+let r = Reflect\.apply\(f, v, args\)[^\n]*\s+if \(r !== v\) \{\s+await r\s+\}\s+\}\s+\}\)\(\)/.test(sect('callStreamRead')), true, 'R36 callStreamRead 之方法只讀一次且先判可讀, 呼叫判定過之值, 拋錯與拒絕者略過')
     })
 
     it('R38 驗證通過前不得讀入、解壓、解析請求本體, 不得發事件: 本體一律以未讀取之串流交給 handler, 收取與解析只在 admit 之後', function() {
@@ -968,7 +988,7 @@ describe('unit-ruleSites', function() {
 
     it('R39 讀不到狀態不等於不存在: 上傳管線以狀態檔有無決定後續者一律經 hasFile, 讀不到即以固定訊息拋出; fsIsFile、fsIsFolder 之站點以各檔數釘住', function() {
         //why: fsIsFile 對取不到狀態者(EPERM、EBUSY、EMFILE)亦回 false, 據以判為「沒有」即重新合併、刪除標記、覆寫已儲存之結果或再次呼叫應用端。行為面由 test/unit-mergeUnreadable.test.mjs 與 test/api-mergeUnreadable.test.mjs 逐站點鎖住
-        assert.strict.deepEqual(countAll(src.mmg, /\bhasFile\(/g), 10, `R39 hasFile 之站點數(push 之 .error、合併檔、.done; get 之 .ro、.error、合併檔、.done; 改名前之原檔; 刪除標記失敗後; 驗證失敗後) ${hint}`)
+        assert.strict.deepEqual(countAll(src.mmg, /\bhasFile\(/g), 9, `R39 hasFile 之站點數(push 之 .error、合併檔、.done; get 之 .ro、.error、合併檔、.done; 刪除標記失敗後; 驗證失敗後) ${hint}`)
         assert.strict.deepEqual(countAll(src.mmg, /\bfsGetEntryKind\(/g), 1, 'R39 取狀態之唯一擁有者為 hasFile')
         assert.strict.deepEqual(countAll(src.mmg, /\bchkFsResult\([^\n]*, msgUnreadable\)/g), 3, 'R39 讀不到者(取狀態、讀取儲存之結果、讀取失敗標記)須以同一固定訊息拋出')
         assert.strict.deepEqual(countAll(src.mmg, /\b(existsSync|statSync|lstatSync|accessSync)\(/g), 0, 'R39 managerMergeSlices 不得另以他法判定有無')
@@ -976,17 +996,16 @@ describe('unit-ruleSites', function() {
         let sPushHead = src.mmg.slice(src.mmg.indexOf('let qPush = '), src.mmg.indexOf('await verifyMerged('))
         assert.strict.deepEqual([countAll(sPushHead, /\bhasFile\(ps\.(fpe|fp|fpd)\)/g), iUnlock > src.mmg.indexOf('await verifyMerged(')], [3, true], 'R39 push 須於驗證與刪除標記之前取三者之狀態')
 
-        //檔案雜湊之唯一擁有者為 src/hashFile.mjs(失敗帶錯誤碼); worker 之 checkTotalHash 只決定要不要重傳, 刻意不改
+        //檔案雜湊一律以 wsemi 之 fsGetFileXxHash 取得(失敗帶錯誤碼); 其中 worker 之 checkTotalHash 只決定要不要重傳
         let gotHash = {}
         for (let fn of fs.readdirSync('src').filter((v) => v.endsWith('.mjs'))) {
-            let n = countAll(stripCode(`src/${fn}`), /\b(fsGetFileXxHash|hashFile)\((?!fp\) \{)/g)
+            let n = countAll(stripCode(`src/${fn}`), /\bfsGetFileXxHash\(/g)
             if (n > 0) {
                 gotHash[fn] = n
             }
         }
         assert.strict.deepEqual(gotHash, {
             'checkTotalHash.mjs': 1,
-            'hashFile.mjs': 1,
             'managerMergeSlices.mjs': 1, //既有合併檔之驗證
             'mergeSlices.mjs': 1, //合併結果之核對
         }, `R39 取檔案雜湊之站點 ${hint}`)
@@ -1047,17 +1066,24 @@ describe('unit-ruleSites', function() {
     it('R41 靜態檔路由不提供上傳暫存夾: 恰一條靜態路由且掛前置處理, 以兩者之實際位置判定, 無從判定者視為在內', function() {
         //行為面由 test/api-staticUploadTemp.test.mjs 鎖
         assert.strict.deepEqual([countAll(src.server, /\bdirectory: \{/g), countAll(src.server, /path: '\/\{file\*\}',\s+options: \{\s+pre: \[preStatic\],\s+\},\s+handler: \{\s+directory: \{/g)], [1, 1], `R41 靜態路由須掛 preStatic ${hint}`)
-        assert.strict.deepEqual(/names\.some\(isInUploadTemp\) \? refuseMiss\(res, 404, 'Not Found'\) : null/.test(src.server), true, 'R41 在內者之回應須同檔案不存在')
-        let i = src.server.indexOf('let isInUploadTemp = (name) => {')
-        let b = src.server.slice(i, src.server.indexOf('let preStatic = ', i))
+        assert.strict.deepEqual(/names\.some\(\(v\) => isInUploadTemp\(path\.join\(fdStatic, v\)\)\) \? refuseMiss\(res, 404, 'Not Found'\) : null/.test(src.server), true, 'R41 在內者之回應須同檔案不存在')
+
+        //判定之唯一擁有者為 src/genIsInUploadTemp.mjs(行為面由 test/unit-genIsInUploadTemp.test.mjs 鎖); 伺服器交出使用端所給之原值, 預設與有效性由該函數統一
+        assert.strict.deepEqual([countAll(src.server, /\bgenIsInUploadTemp\(/g), countAll(src.server, /let isInUploadTemp = useInert && !bServerHapi \? genIsInUploadTemp\(pathUploadTempGiven, fdStatic\) : \(\) => false/g)], [1, 1], `R41 判定函數須恰產生一次 ${hint}`)
+        assert.strict.deepEqual(countAll(src.server, /\b(fsRealPath|isPathInside|lstatSync)\(/g), 0, `R41 伺服器不得自行判定位置 ${hint}`)
+        let g = readCode('src/genIsInUploadTemp.mjs')
+        let i = g.indexOf('return (fp) => {')
+        let b = g.slice(i)
         assert.strict.deepEqual([i > 0, countAll(b, /fsRealPath\(/g), countAll(b, /isPathInside\([^\n]*includeSelf: true/g), /catch \(err\) \{\s+return true\s+\}/.test(b)], [true, 2, 2, true], 'R41 須以兩者之實際位置判定(含該夾本身), 拋錯者視為在內')
-        assert.strict.deepEqual([countAll(b, /if \(bApart && isPlainPath\(fp\)\) \{\s+return false\s+\}/g), countAll(b, /return false/g)], [1, 2], 'R41 不取實際位置而判為在外者, 只限未使用暫存夾, 或兩夾互不包含且途中沒有連結')
+        assert.strict.deepEqual([countAll(b, /if \(bApart && isPlain\(\)\) \{\s+return false\s+\}/g), countAll(b, /return false/g)], [1, 1], 'R41 不取實際位置而判為在外者, 只限兩夾互不包含且途中沒有連結')
+        assert.strict.deepEqual(countAll(g, /if \(err !== ''\) \{\s+return \(\) => false\s+\}/g), 1, 'R41 暫存夾路徑無效者沒有暫存夾, 恆為在外')
     })
 
     it('R42 停止: 等待中之切片回應、合併之啟動與等候各只有一處, 皆由 stop 收尾', function() {
         //行為面由 test/api-serverStop.test.mjs 鎖
         assert.strict.deepEqual([countAll(src.server, /delayForSlice\)/g), countAll(src.server, /setTimeout\(release, delayForSlice\)/g)], [1, 1], `R42 delayForSlice 之計時器只得於 delayReply ${hint}`)
         assert.strict.deepEqual(countAll(src.server, /server\.stop\(/g), 1, 'R42 停止伺服器須恰一處')
+        assert.strict.deepEqual(countAll(src.server, /evEmit\('error', `stop server error: \$\{getErrorMessage\(err\)\}`, maskDiagErr\(err\)\)/g), 1, 'R42 停止失敗之事件須附遮罩後之原錯誤')
         //已送出之回應與已結束之合併須自集合移除: 不移除者行為相同, 但每片切片、每次合併各留一個物件至伺服器結束
         assert.strict.deepEqual(/let release = \(\) => \{\s+clearTimeout\(timer\)\s+delays\.delete\(release\)\s+fun\(\)\s+\}/.test(src.server), true, 'R42 切片回應送出時須自 delays 移除')
         assert.strict.deepEqual(/merges\.add\(pm\)\s+pm\.then\(\(\) => \{\s+merges\.delete\(pm\)\s+\}\)/.test(src.server), true, 'R42 合併結束時須自 merges 移除')
@@ -1065,6 +1091,31 @@ describe('unit-ruleSites', function() {
         assert.strict.deepEqual(/if \(isfun\(get\(opt, 'isStopping'\)\) && opt\.isStopping\(\)\) \{\s+throw new Error\('server is stopping'\)\s+\}[\s\S]*?merging\.add\(ps\.fp\)/.test(src.mmg), true, 'R42 停止中者須於登記合併之前拒絕')
         let a = src.mmg.indexOf('opt.isStopping()')
         assert.strict.deepEqual(/\bawait\b/.test(src.mmg.slice(a, src.mmg.indexOf('merging.add(ps.fp)', a))), false, 'R42 判定停止與登記合併須在同一同步段內')
+    })
+
+    it('R43 使用端所給之相對路徑於呼叫當下定案: 先檢核再轉絕對路徑, 其後只用絕對路徑; 訊息維持原字串', function() {
+        //行為面由 test/api-pathFixedAtCall.test.mjs 鎖(於子行程內切換工作目錄)
+        //pathUploadTemp 之預設、檢核與定案只在 src/readPathUploadTemp.mjs
+        let r = readCode('src/readPathUploadTemp.mjs')
+        assert.strict.deepEqual([r.indexOf('chkPath(given') > 0, r.indexOf('chkPath(given') < r.indexOf('path.resolve(given)'), /fd: err === '' \? path\.resolve\(given\) : ''/.test(r)], [true, true, true], 'R43 readPathUploadTemp 須先檢核再轉, 無效者不轉')
+        for (let fn of fs.readdirSync('src').filter((v) => v.endsWith('.mjs') && v !== 'readPathUploadTemp.mjs')) {
+            let s = stripCode(`src/${fn}`)
+            assert.strict.deepEqual(countAll(s, /\.\/uploadTemp/g), 0, `R43 src/${fn} 不得另寫 pathUploadTemp 之預設 ${hint}`)
+            assert.strict.deepEqual(countAll(s, /get\(opt, 'pathUploadTemp'/g), fn === 'WConverhpServer.mjs' ? 1 : 0, `R43 src/${fn} 讀取 opt.pathUploadTemp 之處 ${hint}`)
+        }
+        assert.strict.deepEqual(countAll(src.server, /readPathUploadTemp\(get\(opt, 'pathUploadTemp'\)\)/g), 1, 'R43 伺服器須經 readPathUploadTemp 讀取')
+        assert.strict.deepEqual(countAll(src.server, /\bpathUploadTempGiven\b/g), 3, `R43 原字串只供訊息與 genIsInUploadTemp 使用: 定義、建立失敗之訊息、genIsInUploadTemp ${hint}`)
+
+        //靜態夾: inert 於每次請求才解析相對路徑, 故須交絕對路徑
+        assert.strict.deepEqual([countAll(src.server, /let fdStatic = path\.resolve\(pathStaticFiles\)/g), countAll(src.server, /path: `\$\{fdStatic\}\/`/g), countAll(src.server, /path: `\$\{pathStaticFiles\}/g)], [1, 1, 0], 'R43 交給 inert 之靜態夾須為絕對路徑')
+
+        //fdDownload: 先檢核再同步轉換, 於送出請求之前
+        let i = src.client.indexOf('let downloadNodejs = ')
+        let d = src.client.slice(i, src.client.indexOf('return resMg', i))
+        let iChk = d.indexOf(`chkPath(fdDownload, 'fdDownload', { nonBlank: true })`)
+        let iRes = d.indexOf(`fdDownload = globalThis.process.getBuiltinModule('path').resolve(fdDownload)`)
+        let iSend = d.indexOf(`await send(ctx, 'download', msg, { ...opt, fdDownload, fdGiven,`)
+        assert.strict.deepEqual([i > 0, iChk > 0, iChk < iRes, iRes < iSend, /\bawait\b/.test(d.slice(0, iRes))], [true, true, true, true, false], 'R43 fdDownload 須於第一個 await 之前定案, 並交予其後全部步驟')
     })
 
     it('續傳時已有切片之查找: 逐片以 Set 判定, 不以陣列之 indexOf、includes 查找(片數達數十萬時, 陣列之查找次數隨片數之平方增加)', function() {
@@ -1083,7 +1134,7 @@ describe('unit-ruleSites', function() {
         assert.strict.deepEqual(doc.includes('# 規則帳本'), true, 'sgud/rule/rulebook.md 缺少標題')
         //第十二輪: 補 R19–R26(原清單只到 R18, R19–R25 缺頁不會紅 —— 與上述第十輪之教訓同型, B 卷 ③-6)
         //2026-10-13: 補 R27(前端中止之單一擁有者); 2026-10-29: 補 R30(計時器相關測試之同步點); 2026-11-19: 補 R31(原清單漏列)與 R32(不可讀值之探針); 2026-11-24: 補 R33(診斷輸出經單一出口、不印資料值)
-        for (let r of ['### R1 ', '### R2 ', '### R3 ', '### R4 ', '### R4b ', '### R4c ', '### R5 ', '### R6 ', '### R7 ', '### R8 ', '### R9 ', '### R10 ', '### R11 ', '### R12 ', '### R13 ', '### R14 ', '### R15 ', '### R16 ', '### R17 ', '### R18 ', '### R19 ', '### R20 ', '### R21 ', '### R22 ', '### R23 ', '### R24 ', '### R25 ', '### R26 ', '### R27 ', '### R28 ', '### R29 ', '### R30 ', '### R31 ', '### R32 ', '### R33 ', '### R35 ', '### R36 ', '### R37 ', '### R38 ', '### R39 ', '### R40 ', '### R41 ', '### R42 ']) {
+        for (let r of ['### R1 ', '### R2 ', '### R3 ', '### R4 ', '### R4b ', '### R4c ', '### R5 ', '### R6 ', '### R7 ', '### R8 ', '### R9 ', '### R10 ', '### R11 ', '### R12 ', '### R13 ', '### R14 ', '### R15 ', '### R16 ', '### R17 ', '### R18 ', '### R19 ', '### R20 ', '### R21 ', '### R22 ', '### R23 ', '### R24 ', '### R25 ', '### R26 ', '### R27 ', '### R28 ', '### R29 ', '### R30 ', '### R31 ', '### R32 ', '### R33 ', '### R35 ', '### R36 ', '### R37 ', '### R38 ', '### R39 ', '### R40 ', '### R41 ', '### R42 ', '### R43 ']) {
             assert.strict.deepEqual(doc.includes(r), true, `sgud/rule/ 之 rulebook*.md 缺少 ${r.trim()}`)
         }
         assert.strict.deepEqual(doc.split('**盤點指令**').length - 1 >= 4, true, 'sgud/rule/ 之 rulebook*.md 之盤點指令數不足')

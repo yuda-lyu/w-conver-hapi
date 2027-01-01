@@ -26,7 +26,7 @@ let { downloadRouteKeys, downloadErrorStatus, fetchDownload } = axes
  * 本檔之軸: 三個 RPC 事件 × 其入口, 下載路由之成員取自 test/api-axes.mjs(遵 R8, 不得手寫成員陣列)。
  *
  * 刻意不測者:「監聽器註冊了但不 settle pm」「verifyConn 回 pending promise」「resolve 一個 pending promise」
- * 「應用端串流永不 end」—— 四者已裁定為呼叫端責任(見 CLAUDE_rulebook.md 之 R12 分界線)。
+ * 「應用端串流永不 end」—— 四者已裁定為呼叫端責任(見 sgud/rule/rulebook_lifecycle.md 之 R12 分界線)。
  * 替它們寫測試等於把它們收編為套件契約, 故不寫。
  */
 

@@ -89,15 +89,15 @@ node test/tools/checkMergeHandles.mjs 300                                  # mer
 # 逐檔列出「被幾個 src 模組引用 / 被幾個 test 真 import」, 凡 src 為 1 且 test 為 0 者, 須能指出其 C 或 D 之理由
 for f in src/*.mjs; do n=$(basename "$f" .mjs); \
   echo "$n src=$(grep -l "from './$n.mjs'" src/*.mjs 2>/dev/null | wc -l) test=$(grep -l "from '\.\./src/$n.mjs'" test/*.mjs 2>/dev/null | wc -l)"; done
-ls src/*.mjs | wc -l   # 須為 16
+ls src/*.mjs | wc -l   # 須為 15
 ```
 
-**站點數:16 檔(A 7 / B 5 / C 3 / 入口 2;`sanitizeFilename` 同時屬 A 與 B)** —— 2026-11-30 刪 `isPathInside`(改用 wsemi 之同名函數,R35);2026-12-03 增 `isCallbackFun`(R36);2026-12-22 刪 `diagOpt`、`encodeRfc5987`(改用 wsemi 之 `pickDiagOpt`、`encodeRfc5987`),增 `retryOnBusy`(R37);2026-12-25 增 `hashFile`(R39);2026-12-29 刪 `probeReadable`(改用 wsemi 之 `chkReadable`,R32),增 `canonProtocolValue`(R6)
+**站點數:15 檔(A 5 / B 5 / C 3 / 入口 2)** —— 2027-01-01 刪 `sanitizeFilename`、`isCallbackFun`、`hashFile`(改用 wsemi 之 `sanitizeFileName`、`isCallbackFun`、`fsGetFileXxHash`),增 `readPathUploadTemp`(R43)、`genIsInUploadTemp`(R41),`abortScope` 改名 `genAbortScope`(R22);此前為 16 檔: 2026-11-30 刪 `isPathInside`(改用 wsemi 之同名函數,R35);2026-12-03 增 `isCallbackFun`(R36);2026-12-22 刪 `diagOpt`、`encodeRfc5987`(改用 wsemi 之 `pickDiagOpt`、`encodeRfc5987`),增 `retryOnBusy`(R37);2026-12-25 增 `hashFile`(R39);2026-12-29 刪 `probeReadable`(改用 wsemi 之 `chkReadable`,R32),增 `canonProtocolValue`(R6)
 
 | 理由 | 檔 |
 |---|---|
-| **A 多檔共用** | `isSafeId`(server、checkSlicesHash、managerMergeSlices 三檔)、`sanitizeFilename`(server、client 兩檔;亦屬 B)、`encodeStrict`(server、client、managerMergeSlices)、`canonProtocolValue`(server、managerMergeSlices;2026-12-29,R6)、`isCallbackFun`(server、client;亦有 `unit-isCallbackFun`;2026-12-03,R36)、`retryOnBusy`(server、client、managerMergeSlices、mergeSlices;亦有 `unit-retryOnBusy`;2026-12-22,R37)、`hashFile`(managerMergeSlices、mergeSlices;2026-12-25,R39) |
-| **B 重要且有獨立單元測試** | `managerMergeSlices`(`unit-mergeGeneration`)、`routeSpec`(`unit-routeSpec`)、`retryDelay`(`unit-retryDelay`)、`sanitizeFilename`(`unit-pathSafety`)、`abortScope`(`unit-abortScope`;主控裁示「中止範圍移至獨立模組並以單元測試涵蓋」,只被 client 引用,故理由為 B 而非 A) |
+| **A 多檔共用** | `isSafeId`(server、checkSlicesHash、managerMergeSlices 三檔)、`readPathUploadTemp`(server、genIsInUploadTemp;2027-01-01,R43)、`encodeStrict`(server、client、managerMergeSlices)、`canonProtocolValue`(server、managerMergeSlices;2026-12-29,R6)、`retryOnBusy`(server、client、managerMergeSlices、mergeSlices;亦有 `unit-retryOnBusy`;2026-12-22,R37) |
+| **B 重要且有獨立單元測試** | `managerMergeSlices`(`unit-mergeGeneration`)、`routeSpec`(`unit-routeSpec`)、`retryDelay`(`unit-retryDelay`)、`genIsInUploadTemp`(`unit-genIsInUploadTemp`;亦供給予 `serverHapi` 之使用端匯入,R41)、`genAbortScope`(`unit-abortScope`;主控裁示「中止範圍移至獨立模組並以單元測試涵蓋」,只被 client 引用,故理由為 B 而非 A) |
 | **C 建置輸入** | `mergeSlices`、`checkSlicesHash`、`checkTotalHash`(三者另有 `unit-workerBundles` 之差分測試) |
 | 入口 | `WConverhpServer`、`WConverhpClient` |
 
@@ -111,7 +111,7 @@ ls src/*.mjs | wc -l   # 須為 16
 | `normalizeUploadInput.mjs` | 51 | `WConverhpClient.mjs` | 只被 client 引用,且 client 已有三個同層級之模組層函式(`decodeFilenameFromHeader`/`saveStreamToFile`/`classifyFailure`) |
 | `responseU8aStreamWithError.mjs` | 55 | `responsePacket.mjs`(具名匯出) | 只被 server 引用,且它本身即 `responseU8aStream` 之薄包裝 —— 兩者是同一協定層的兩個出口 |
 
-**機械化保護**:`test/unit-ruleSites.test.mjs` 之 R1/R2/R3/R4 諸條錨點已改為「函式區段」或「併入後之檔」,故**併檔會使它們紅**(須同步更新);`ls src/*.mjs | wc -l` 現為 16。行為零變更之證據:`npm test` 與 e2e 於整併前後之數字相同(見 `tmp/r11-驗收.md` 第五節)。
+**機械化保護**:`test/unit-ruleSites.test.mjs` 之 R1/R2/R3/R4 諸條錨點已改為「函式區段」或「併入後之檔」,故**併檔會使它們紅**(須同步更新);`ls src/*.mjs | wc -l` 現為 15(2027-01-01)。行為零變更之證據:`npm test` 與 e2e 於整併前後之數字相同(見 `tmp/r11-驗收.md` 第五節)。
 
 ---
 
@@ -131,7 +131,7 @@ grep -c "^export" src/*.mjs test/*.mjs | grep -vE ":[01]$"            # 須為�
 grep -n "^export" src/*.mjs test/*.mjs | grep -v "export default"     # 須為空: 該行須為 export default
 ```
 
-**站點數:24(src 16 + test/tools 8;2026-12-25 重測,新增 `test/tools/checkMergeHandles.mjs`)** —— 第十一輪改正 4 檔;其後依 R20 再併入 9 檔,故總數由 23 降為 14;2026-10-13 新增 `src/abortScope.mjs`(單一物件 `{ isAbortSignal, genAbortScope }`;client 於全部 import 之後解構)→ 15
+**站點數:23(src 15 + test/tools 8;2027-01-01 重測)** —— 2026-12-25 為 24; 第十一輪改正 4 檔;其後依 R20 再併入 9 檔,故總數由 23 降為 14;2026-10-13 新增 `src/abortScope.mjs`(單一物件 `{ isAbortSignal, genAbortScope }`;client 於全部 import 之後解構)→ 15
 
 | 檔 | 原形式 | 現形式 |
 |---|---|---|
@@ -167,7 +167,7 @@ for f in src/*.mjs test/*.mjs; do n=$(basename "$f" .mjs); \
   for m in $ms; do [ "$m" = "$n" ] && echo "VIOLATION $f 之檔名與成員 $m 同名"; done; done
 ```
 
-**站點數:15(多成員 5 / 單一匯出 10)** —— 第十一輪依 R20 併入 9 檔後之現況;2026-10-13 新增 `abortScope`(多成員);2026-12-25 新增 `hashFile`(單一匯出,檔名即其識別字)
+**站點數:17(多成員 4〔`managerMergeSlices`、`routeSpec`、`test/tools/api-axes`、`test/tools/e2e-setup`〕/ 單一匯出 13;2027-01-01 重測)** —— `abortScope` 之 `isAbortSignal` 改用 wsemi 之同名函數後只餘一個成員,檔名改為該識別字 `genAbortScope`;以下為先前之紀錄: 第十一輪依 R20 併入 9 檔後之現況;2026-10-13 新增 `abortScope`(多成員);2026-12-25 新增 `hashFile`(單一匯出,檔名即其識別字)
 
 | 類別 | 檔 | 判定 |
 |---|---|---|
@@ -219,7 +219,7 @@ for f in src/*.mjs test/tools/api-axes.mjs test/tools/e2e-setup.mjs; do \
 grep -B12 "^let r = {" src/managerMergeSlices.mjs src/routeSpec.mjs test/tools/api-axes.mjs test/tools/e2e-setup.mjs | grep -c "^\S*-//"
 ```
 
-**站點數:5 個多成員模組(成員合計 19,全部有外部使用者)** —— 2026-10-13 新增 `abortScope`(2 成員)
+**站點數:5 個多成員模組(全部成員皆有外部使用者)** —— 2026-10-13 新增 `abortScope`(2 成員),2027-01-01 因只餘一個成員而移出
 
 | 模組 | 匯出成員 | 外部使用者 |
 |---|---|---|
@@ -227,7 +227,7 @@ grep -B12 "^let r = {" src/managerMergeSlices.mjs src/routeSpec.mjs test/tools/a
 | `src/routeSpec.mjs` | 單一資料表 | server 六路由查表 |
 | `test/tools/api-axes.mjs` | 9 個軸與工具 | 11 個測試檔 |
 | `test/tools/e2e-setup.mjs` | 8 個(`HOST`、`projRoot`、`launchBrowser`、`buildClientBundle`、`writePage`、`startServer`、`collectConsole`,與 2026-12-24 新增之 `registerCleanup`;`cleanup` 不匯出) | 5 個 e2e 檔 |
-| `src/abortScope.mjs`(2026-10-13) | `isAbortSignal`、`genAbortScope` | client 之 `openCall`(型別檢核 opt.signal、建立每次呼叫之範圍);內部之 `abortReasonOf` 只被 `genAbortScope` 使用,**不匯出**(其補值以 `genAbortScope` 之 `reason()` 於 `unit-abortScope` 測試) |
+| `src/genAbortScope.mjs`(單一匯出;2027-01-01 前為 `abortScope.mjs` 之 2 成員) | `genAbortScope` | client 之 `openCall`(建立每次呼叫之範圍;opt.signal 之型別檢核用 wsemi 之 `isAbortSignal`);內部之 `abortReasonOf` 只被 `genAbortScope` 使用,**不匯出**(其補值以 `genAbortScope` 之 `reason()` 於 `unit-abortScope` 測試) |
 | `test/tools/funShapes.mjs`(2026-12-03) | `usable`、`unusable`、`counted` | `api-callbackOptions`(三者)、`unit-isCallbackFun`(`usable`、`unusable`);回呼型值之函數形狀軸(R36) |
 
 `responsePacket` 原亦在此列,其後依 R20 併入 server(只被一個檔使用、無獨立單元測試),兩個成員成為 server 之內部函式。

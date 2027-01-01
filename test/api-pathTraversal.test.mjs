@@ -278,7 +278,7 @@ describe('api-pathTraversal', function() {
             fs.rmSync(fpOutside, { force: true })
         })
 
-        //落點判定(第二道防線): 檔名淨化是第一道, 公開 API 到不了第二道; 本組鏡像一份 src, 僅 sanitizeFilename.mjs 改為原樣回傳,
+        //落點判定(第二道防線): 檔名淨化是第一道, 公開 API 到不了第二道; 本組鏡像一份 src, 僅前端匯入檔名淨化函數之該行改為原樣回傳之函數,
         //使伺服器給的檔名原樣進到落點判定, 其餘程式與 src 逐位元組相同。判定須為嚴格版(fdDownload 本身為外), 由 wsemi 之 isPathInside 擔任(帳本 R35)
         describe('落點判定(第二道防線): 淨化被繞過時', function() {
 
@@ -294,7 +294,10 @@ describe('api-pathTraversal', function() {
                         fs.copyFileSync(path.resolve('./src', n), path.resolve(fdSrcMirror, n))
                     }
                 }
-                fs.writeFileSync(path.resolve(fdSrcMirror, 'sanitizeFilename.mjs'), 'export default (v) => v\n', 'utf8')
+                let fpClient = path.resolve(fdSrcMirror, 'WConverhpClient.mjs')
+                let parts = fs.readFileSync(fpClient, 'utf8').split(`import sanitizeFileName from 'wsemi/src/sanitizeFileName.mjs'`)
+                assert.strict.deepEqual(parts.length, 2, '前端匯入檔名淨化函數之行須恰一處')
+                fs.writeFileSync(fpClient, parts.join('let sanitizeFileName = (v) => v'), 'utf8')
                 let WConverhpClientRaw = (await import(pathToFileURL(path.resolve(fdSrcMirror, 'WConverhpClient.mjs')).href)).default
                 woRaw = new WConverhpClientRaw({ url: `http://127.0.0.1:${port2}`, apiName: 'api', getToken: () => 't', retryDownload: 0 })
                 woRaw.on('error', () => {})

@@ -80,7 +80,7 @@ function buildClientBundle() {
         //mkdir
         fs.mkdirSync(fdTmpProc, { recursive: true })
 
-        //於本行程之中介夾產生 re-export 入口後打包, 不複製 src 檔案: 複製會使 client 內之相對 import(./sanitizeFilename.mjs 等)解析不到;
+        //於本行程之中介夾產生 re-export 入口後打包, 不複製 src 檔案: 複製會使 client 內之相對 import(./retryDelay.mjs 等)解析不到;
         //入口檔名決定 UMD 之全域名, 故沿用 nameBundle。相對層數為 test/_tmp/e2e-<pid>/ 回專案根, 故為三層
         let fnTmp = `${nameBundle}.mjs`
         fs.writeFileSync(path.resolve(fdTmpProc, fnTmp), `export { default } from '../../../src/WConverhpClient.mjs'\n`, 'utf8')

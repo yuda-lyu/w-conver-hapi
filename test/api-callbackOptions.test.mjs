@@ -30,7 +30,7 @@ let { usable, unusable, counted } = funShapes
  *   S4 伺服端 destroyStreamRead(下載串流之清理) —— 只對「pipe 確定可呼叫」且 destroy 為可讀之函數者呼叫; destroy 只讀一次, 呼叫判定過之值
  *      (pipe 之辨識由 hasPipe 以 typeof 判定: async generator 之 pipe 亦屬可呼叫, 走串流之不支援分支; 帳本 R32 A5)
  *   S5 前端 onTrace      —— 交 wsemi getTrace 之前先判可用性, 不可用者不呼叫
- * 可用 = 可讀之函數且非 async generator(src/isCallbackFun.mjs)。形狀軸見 test/tools/funShapes.mjs。
+ * 可用 = 可讀之函數且非 async generator(wsemi 之 isCallbackFun)。形狀軸見 test/tools/funShapes.mjs。
  */
 describe('api-callbackOptions', function() {
     this.timeout(60000)

@@ -613,13 +613,13 @@ describe('unit-mergeUnreadable', function() {
         assert.deepEqual([(await poll(t)).msg, t.nApp()], [`app ${t.n}`, 1])
     })
 
-    it('合併完成而改名前暫存檔一直讀不到: 共試 7 次, 該次合併失敗(原因為固定訊息、診斷帶碼), 暫存檔已刪; 重傳切片後重送即合併', async function() {
+    it('合併完成而改名前暫存檔一直讀不到: 共試 7 次, 該次合併失敗(原因為固定文字與錯誤碼、診斷帶碼), 暫存檔已刪; 重傳切片後重送即合併', async function() {
         let t = await mkTask(['slice'])
         let codes = []
         inj = { fn: 'lstatSync', fp: `${t.fp}.merging`, n: (k) => k <= 7, code: 'EMFILE' }
         await t.push({ diag: Object.assign((label, safe) => codes.push([label, safe]), { brief: (err) => ({ errCode: err.code }) }) })
         let r = await poll(t)
-        assert.deepEqual([r.state, r.msg, r.reason, t.nApp()], ['error', 'merge slices failed', msg, 0])
+        assert.deepEqual([r.state, r.msg, r.reason, t.nApp()], ['error', 'merge slices failed', 'operation failed (code EMFILE)', 0])
         assert.deepEqual(codes, [['merge slices error', { errCode: 'EMFILE' }]])
         assert.deepEqual(Object.keys(t.snap()), ['.error'], '切片於合併時已刪, 前端須重傳')
         inj = null
@@ -644,18 +644,18 @@ describe('unit-mergeUnreadable', function() {
         assert.deepEqual([err instanceof Error, err.message, err.code], [true, `fpIn[${t.fp}_0] is not a file`, undefined])
     })
 
-    itNext('內層之取狀態讀不到 1 次(改名與取雜湊各於本套件取得狀態之後再取者): 亦重試而完成', async function() {
+    itNext('改名與取雜湊時取狀態讀不到 1 次(由 wsemi 之函數取得者): 亦重試而完成', async function() {
         let t = await mkTask(['slice'])
-        inj = { fn: 'lstatSync', fp: `${t.fp}.merging`, n: 2, code: 'EBUSY' }
+        inj = { fn: 'lstatSync', fp: `${t.fp}.merging`, n: 1, code: 'EBUSY' }
         await t.push()
         let r = await poll(t)
-        assert.deepEqual([hit >= 3, r.state, r.msg, t.nApp()], [true, 'success', `app ${t.n}`, 1])
+        assert.deepEqual([hit >= 2, r.state, r.msg, t.nApp()], [true, 'success', `app ${t.n}`, 1])
 
         t = await mkTask(['slice'])
         hit = 0
-        inj = { fn: 'lstatSync', fp: `${t.fp}.merging`, n: 2, code: 'EBUSY', when: () => !fs.existsSync(`${t.fp}_0`) }
+        inj = { fn: 'lstatSync', fp: `${t.fp}.merging`, n: 1, code: 'EBUSY', when: () => !fs.existsSync(`${t.fp}_0`) }
         r = await mergeSlices(t.h, 1, fd, `${t.fp}.merging`)
-        assert.deepEqual([hit >= 3, r.hash], [true, t.h])
+        assert.deepEqual([hit >= 2, r.hash], [true, t.h])
     })
 
     itNext('第 2 片以後之切片讀不到: 於併入任何切片之前即失敗, 切片皆在', async function() {

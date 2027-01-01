@@ -1,17 +1,18 @@
 import assert from 'assert'
 import path from 'path'
 import isPathInside from 'wsemi/src/isPathInside.mjs'
-import sanitizeFilename from '../src/sanitizeFilename.mjs'
+import sanitizeFileName from 'wsemi/src/sanitizeFileName.mjs'
 
 
 /**
- * 純函式層: 不可信檔名之淨化, 與落點判定所依賴之 wsemi isPathInside 語意(帳本 R35)
+ * 純函式層: 不可信檔名之淨化所依賴之 wsemi sanitizeFileName 語意(帳本 R19), 與落點判定所依賴之 wsemi isPathInside 語意(帳本 R35)
  *
+ * sanitizeFileName 之接線: client 由 api-pathTraversal 驗, server 之 filenameSafe 由 api-uploadFilenameSanitize 驗
  * isPathInside 之各案以 path.win32 / path.posix 注入各驗一次, 不依賴執行平台; 本套件之接線(於下載落檔站點呼叫)由 api-pathTraversal 驗
  */
 describe('unit-pathSafety', function() {
 
-    describe('sanitizeFilename', function() {
+    describe('sanitizeFileName', function() {
 
         let cases = [
             //[輸入, 期望, 說明]
@@ -36,7 +37,7 @@ describe('unit-pathSafety', function() {
             ['COM1.log', '_COM1.log', 'COM1'],
             ['console.txt', 'console.txt', '非保留名不動'],
 
-            //2026-12-22 起替換與裝置名判定取自 wsemi 之 sanitizeFileName, 下列為因而更嚴者(自寫版原樣放行)
+            //2026-12-22 起替換與裝置名判定取自 wsemi, 下列為因而更嚴者(早前之自寫版原樣放行)
             ['NUL .txt', '_NUL .txt', '保留裝置名後接空白再接副檔名(Windows 去除空白後仍為裝置)'],
             ['COM0', '_COM0', 'COM0'],
             ['LPT0.txt', '_LPT0.txt', 'LPT0'],
@@ -46,7 +47,7 @@ describe('unit-pathSafety', function() {
             ['a\ud83d.bin', 'a_.bin', '孤立代理碼元(無法編為 UTF-8)替換'],
             ['\u{1f600}.bin', '\u{1f600}.bin', '合法代理對保留'],
 
-            //wsemi 較寬而由本層收緊者(不得比自寫版放行更多, 亦不得使既有檔名改為預設名)
+            //2026-12-22 之 wsemi 較寬、其後由其收緊者(不得比早前之自寫版放行更多, 亦不得使既有檔名改為預設名)
             ['a\u007fb.txt', 'a_b.txt', 'DEL 替換'],
             ['a/', 'a', '結尾分隔符: 取最末之有效路徑段'],
             ['a/b\\', 'b', '結尾反斜線亦同'],
@@ -56,22 +57,22 @@ describe('unit-pathSafety', function() {
 
         for (let [inp, exp, note] of cases) {
             it(`${note}: ${JSON.stringify(inp)} -> ${JSON.stringify(exp)}`, function() {
-                assert.strict.deepEqual(sanitizeFilename(inp), exp)
+                assert.strict.deepEqual(sanitizeFileName(inp), exp)
             })
         }
 
         it('非字串輸入落回預設', function() {
-            assert.strict.deepEqual(sanitizeFilename(null), 'unknown')
-            assert.strict.deepEqual(sanitizeFilename(123), 'unknown')
-            assert.strict.deepEqual(sanitizeFilename(undefined, 'x'), 'x')
+            assert.strict.deepEqual(sanitizeFileName(null), 'unknown')
+            assert.strict.deepEqual(sanitizeFileName(123), 'unknown')
+            assert.strict.deepEqual(sanitizeFileName(undefined, { def: 'x' }), 'x')
         })
 
         it('無可用檔名時須恰回所給之預設(含空字串: upload 事件之 filenameSafe 以空字串表示無可用檔名)', function() {
             for (let inp of ['', '..', '/', '   ', '. .', null, 123, 'a/ ']) {
-                assert.strict.deepEqual(sanitizeFilename(inp, ''), '', JSON.stringify(inp))
-                assert.strict.deepEqual(sanitizeFilename(inp, 'def'), 'def', JSON.stringify(inp))
+                assert.strict.deepEqual(sanitizeFileName(inp, { def: '' }), '', JSON.stringify(inp))
+                assert.strict.deepEqual(sanitizeFileName(inp, { def: 'def' }), 'def', JSON.stringify(inp))
             }
-            assert.strict.deepEqual(sanitizeFilename('CON', ''), '_CON')
+            assert.strict.deepEqual(sanitizeFileName('CON', { def: '' }), '_CON')
         })
 
     })

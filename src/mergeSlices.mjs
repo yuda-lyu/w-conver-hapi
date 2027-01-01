@@ -3,8 +3,8 @@ import get from 'lodash-es/get.js'
 import isestr from 'wsemi/src/isestr.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
 import fsMergeFiles from 'wsemi/src/fsMergeFiles.mjs'
+import fsGetFileXxHash from 'wsemi/src/fsGetFileXxHash.mjs'
 import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
-import hashFile from './hashFile.mjs'
 import retryOnBusy from './retryOnBusy.mjs'
 
 
@@ -50,7 +50,7 @@ let mergeSlices = async (fileHash, chunkTotal, pathUploadTemp, fpOut) => {
 
         //hash, 供 managerMergeSlices 核對後才決定是否證明為完成
         //why 須重試: 切片已於合併時逐片刪除, 此時失敗即整檔須重傳; 而剛寫完之大檔正是防毒與索引最易占用者(帳本 R37)
-        let hash = await retryOnBusy(() => hashFile(fpOut))
+        let hash = await retryOnBusy(() => fsGetFileXxHash(fpOut))
 
         return {
             ...r,

@@ -29,6 +29,9 @@ describe('api-downloadAbort', function() {
     //nDownload, 伺服器 download 事件依 fileId 之觸發次數
     let nDownload = {}
 
+    //pmBigEnd, 'big' 之來源串流讀到結尾時 resolve
+    let pmBigEnd = null
+
     //tracked, client 建立之 WriteStream
     let tracked = []
     let _cws = fs.createWriteStream
@@ -68,6 +71,21 @@ describe('api-downloadAbort', function() {
                     }
                 }, 30)
                 pm.resolve({ streamRead: s, filename: 'srvfail.bin', fileSize: 10 * 1024 * 1024, fileType: 'application/octet-stream' })
+                return
+            }
+
+            if (input.fileId === 'big') {
+                //64MB, 超過兩端之緩衝: 前端沒有讀取者, 來源到不了結尾
+                let chunk = Buffer.alloc(64 * 1024, 1)
+                let n = 0
+                let s = new stream.Readable({
+                    read() {
+                        n += 1
+                        this.push(n > 1024 ? null : chunk)
+                    },
+                })
+                pmBigEnd = new Promise((resolve) => s.once('end', () => resolve(true)))
+                pm.resolve({ streamRead: s, filename: 'big.bin', fileSize: 64 * 1024 * 1024, fileType: 'application/octet-stream' })
                 return
             }
 
@@ -149,6 +167,16 @@ describe('api-downloadAbort', function() {
         let r = await settleOf(wo.download('srvfail', () => {}, { fdDownload }), 40000) //退避 1s + 1.9s, 加三次傳輸
         assert.strict.deepEqual(r.state, 'reject', JSON.stringify(r))
         assert.strict.deepEqual(nDownload.srvfail, 3)
+    })
+
+    it('落檔之前即失敗(fdDownload 為既有之檔案): 拒絕, 且排空對端串流, 伺服器之來源讀到結尾(未排空者連線停在半途, 直到伺服器之閒置時限)', async function() {
+        this.timeout(30000)
+        fs.mkdirSync(fdDownload, { recursive: true })
+        let fp = path.join(fdDownload, 'afile')
+        fs.writeFileSync(fp, 'x')
+        let r = await settleOf(mkClient().download('big', () => {}, { fdDownload: fp }), 15000)
+        assert.strict.deepEqual(r.state, 'reject', JSON.stringify(r))
+        assert.strict.deepEqual(await Promise.race([pmBigEnd, w.delay(8000).then(() => false)]), true)
     })
 
     it('對照組: 正常下載須 resolve 落地路徑, 檔案大小與來源一致, 寫入串流關閉', async function() {

@@ -141,6 +141,13 @@ describe('api-clientInput', function() {
             'file': 'file:///a',
             'javascript': 'javascript:alert(1)',
             '只有協定': 'http://',
+            '協定後沒有斜線': 'http:127.0.0.1:1',
+            '協定後一個斜線': 'http:/127.0.0.1:1',
+            '協定後三個斜線': 'http:///127.0.0.1:1',
+            '協定後為反斜線': 'http:\\\\127.0.0.1:1',
+            '協定後為斜線與反斜線': 'http:/\\127.0.0.1:1',
+            '協定後沒有斜線(https)': 'https:example.com',
+            '中間含 U+0085': 'http://127.0.0.1:1/a\u0085b',
             '含查詢': 'http://user:secret@127.0.0.1:1/?x=1',
             '含片段': 'http://127.0.0.1:1/#x',
             '中間含空白': 'http://127.0.0.1:1/a b',
@@ -218,7 +225,6 @@ describe('api-clientInput', function() {
             for (let [baseURI, url, want] of [
                 [page, '//secret@example.org', null],
                 [page, '//:secret@example.org/base', null],
-                [page, 'http:secret@example.org', null], //與頁面協定不同者, 其後為主機而非路徑
                 [page, '//@example.org', '//@example.org/api/main'],
                 [page, '/a@b', '/a@b/api/main'],
                 ['https://u:p@example.com/app/index.html', '/base', '/base/api/main'],
@@ -245,11 +251,23 @@ describe('api-clientInput', function() {
                 [{ baseURI: 'file:///C:/a/index.html' }, '/base', null],
                 [{ baseURI: 'file:///C:/a/index.html' }, 'http://127.0.0.1:1', 'http://127.0.0.1:1/api/main'],
                 [{ baseURI: 'https://example.com/' }, 'ftp://example.com', null],
+
+                //協定之後或開頭不是恰兩個斜線者: 依有無基底、基底之協定而解為不同之主機, 使用端寫的主機可變成頁面所在主機之路徑
+                [{ baseURI: 'http://page.test/x/y' }, 'http:a.com', null],
+                [{ baseURI: 'https://page.test/x/y' }, 'http:a.com', null],
+                [{ baseURI: 'http://page.test/x/y' }, 'http:/a.com', null],
+                [{ baseURI: 'http://page.test/x/y' }, 'http:///a.com', null],
+                [{ baseURI: 'http://page.test/x/y' }, 'http:', null],
+                [{ baseURI: 'http://page.test/x/y' }, '///a.com', null],
+                [{ baseURI: 'http://page.test/x/y' }, '/\\a.com', null],
+                [{ baseURI: 'http://page.test/x/y' }, '\\\\a.com', null],
+                [{ baseURI: 'http://page.test/x/y' }, 'http://a.com', 'http://a.com/api/main'],
+                [{ baseURI: 'http://page.test/x/y' }, 'a.com', 'a.com/api/main'], //沒有協定與斜線者即相對路徑
             ]) {
                 reqs = []
                 await asBrowser(async() => {
                     if (want === null) {
-                        assert.throws(() => mkClient({ url }), { message: msgUrl })
+                        assert.throws(() => mkClient({ url }), { message: msgUrl }, JSON.stringify([doc, url]))
                         return
                     }
                     await mkClient({ url }).wo.execute('f', 1)
@@ -470,6 +488,22 @@ describe('api-clientInput', function() {
                 assert.deepEqual([reqs.length, clicks], [0, []])
             })
         }
+
+        it('fileId / 含 NUL 而無孤立代理對: 為良構字串, 各環境皆照常送出(由應用端判定該檔是否存在)', async function() {
+            stub({ filename: 'a.txt' })
+            let c = mkClient()
+            await settle(c.wo.download('a\0b', null, { fdDownload: fdRoot }))
+            assert.deepEqual([reqs.length, c.evs.includes(msgId)], [1, false])
+            await asBrowser(async() => {
+                let c = mkClient()
+                await settle(c.wo.download('a\0b', null, { downloadByManager: false }))
+                assert.deepEqual([reqs.length, c.evs.includes(msgId)], [2, false])
+                c = mkClient()
+                assert.deepEqual([await settle(c.wo.download('a\0b')), c.evs], [{ ok: 'a.txt' }, []])
+                assert.deepEqual(clicks.length, 1)
+                assert.ok(clicks[0].includes('a%00b'), clicks[0])
+            })
+        })
 
         for (let [name, s] of Object.entries(bads)) {
             it(`token / ${name}: 視為該次嘗試失敗, 依重試次數重試, 每次恰一則事件, 不送出請求; 重試所得可用者照常成功`, async function() {

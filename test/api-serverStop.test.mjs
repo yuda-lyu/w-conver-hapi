@@ -23,6 +23,7 @@ let { portOf } = wPorts
  *   - 在途之請求已用盡時限者: 等候以 0 毫秒之計時器為限(不是不限時), 於其到期前結束之合併仍算完成
  *   - 停止途中再次呼叫 stop 者失敗而發一則事件, 不影響前一次停止
  *   - 外部 serverHapi 於停止後可由宿主重新啟動, 上傳照常
+ *   - 停止失敗之 error 事件: 第 1 引數為訊息字串, 第 2 引數為遮罩後之原錯誤(保留 code)
  *   - stop 返回後行程可自行結束
  *
  * 合併之時程以置換 fs.lstatSync 控制: 伺服器於改名、刪除 .merging 之前取其狀態, 得 EBUSY 者於主執行緒等待後重試(一階段合計約 3 秒)。
@@ -210,6 +211,39 @@ describe('api-serverStop', function() {
         let wo = new WConverhpClient({ url: base, retryMain: 0, retryUpload: 0, sizeSlice: 65536, funLog: () => {} })
         assert.deepEqual(await wo.upload('x.bin', Buffer.from('again')), 5)
         assert.deepEqual(errs, [])
+    })
+
+    it('停止失敗之 error 事件: 第 1 引數為訊息字串(不變), 第 2 引數為原錯誤之遮罩後副本, 保留 code, 去除帳號密碼', async function() {
+        let err = Object.assign(new Error('can not stop: connect http://user:canary@127.0.0.1:1 failed'), { code: 'ESTOP', cause: new Error('canary cause http://user:canary@127.0.0.1:1') })
+        let hs = Hapi.server({ port, host: '127.0.0.1' })
+        let a = await mk({ serverHapi: hs })
+        let evs = []
+        a.ws.on('error', (...args) => evs.push(args))
+        hs.stop = async() => {
+            throw err
+        }
+        await a.ws.stop()
+        assert.deepEqual([evs.length, evs[0].length, evs[0][0]], [1, 2, `stop server error: ${err.message}`])
+        let e = evs[0][1]
+        assert.deepEqual([e instanceof Error, e.code, e === err], [true, 'ESTOP', false])
+        assert.deepEqual([e.message.startsWith('can not stop: connect http://'), e.message.endsWith('@127.0.0.1:1 failed')], [true, true], e.message)
+        assert.deepEqual([e.message, String(e.stack), JSON.stringify(e), String(e.cause)].filter((v) => v.includes('canary@')), [])
+        assert.deepEqual(err.message.includes('canary@'), true) //原錯誤不改動
+    })
+
+    it('停止失敗之原因不是 Error 者: 第 2 引數為可讀之值而不拋錯, 事件恰一則', async function() {
+        let revoked = Proxy.revocable({}, {})
+        revoked.revoke()
+        for (let v of ['text reason', undefined, null, 123, { code: 'X' }, revoked.proxy]) {
+            let hs = Hapi.server({ port, host: '127.0.0.1' })
+            let a = await mk({ serverHapi: hs })
+            let evs = []
+            a.ws.on('error', (...args) => evs.push(args))
+            hs.stop = () => Promise.reject(v)
+            await a.ws.stop()
+            assert.deepEqual([evs.length, evs[0].length, typeof evs[0][0], evs[0][0].startsWith('stop server error: ')], [1, 2, 'string', true])
+            assert.deepEqual(typeof JSON.stringify([evs[0][1]]), 'string') //可讀
+        }
     })
 
     it('外部 serverHapi 尚未啟動時呼叫 stop: 以 5 秒之時限停止宿主; 其後宿主啟動, 上傳照常', async function() {

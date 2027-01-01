@@ -413,10 +413,53 @@ describe('api-staticUploadTemp', function() {
         assert.deepEqual(fs.readdirSync(path.join(fdRoot, 'real')).filter((n) => n.endsWith('.done')).length, 1)
     })
 
+    for (let [name, bExist] of [['已存在', true], ['尚不存在', false]]) {
+        it(`暫存夾之上層為指向既有資料夾之目錄連結(暫存夾${name}): 建構期 0 則事件, 上傳成功, 檔案落於連結之目標`, async function() {
+            let sub = `under${bExist ? 1 : 2}`
+            if (bExist) {
+                fs.mkdirSync(path.join(fdRoot, 'real', sub))
+            }
+            await ws.link.stop()
+            await mk('link', path.join(fdRoot, 'lkup', sub, 'up'), { useInert: false })
+            let wo = new WConverhpClient({ url: `http://127.0.0.1:${ports.link}`, retryUpload: 0, funLog: () => {} })
+            let ev = []
+            wo.on('error', (e) => ev.push(e))
+            assert.deepEqual(await wo.upload('a.bin', Buffer.from(`via parent link ${sub}`)), { size: 22 })
+            assert.deepEqual([ev, errs.link], [[], []])
+            assert.deepEqual(fs.readdirSync(path.join(fdRoot, 'real', sub, 'up')).filter((n) => n.endsWith('.done')).length, 1)
+        })
+    }
+
+    it('沒有 process.getBuiltinModule 之執行環境(Node 20.16、22.3 以前): 靜態檔照常提供, 暫存夾內之檔仍同不存在', async function() {
+        let miss = await get('inside', '/nofile')
+        let desc = Object.getOwnPropertyDescriptor(process, 'getBuiltinModule')
+        let rs = []
+        Object.defineProperty(process, 'getBuiltinModule', { value: undefined, configurable: true, writable: true, enumerable: true })
+        try {
+            for (let [key, p] of [['inside', '/sub/a%20b.txt'], ['inside', '/Up%20Temp/abc'], ['apart', '/sub/a%20b.txt'], ['apart', '/lkApart/sub2/y.txt']]) {
+                rs.push(await get(key, p))
+            }
+        }
+        finally {
+            Object.defineProperty(process, 'getBuiltinModule', desc)
+        }
+        assert.deepEqual([rs[0].body, rs[1], rs[2].body, rs[3]], ['plain', miss, 'plain', miss])
+    })
+
     it('暫存夾為目標不存在之連結: 仍為建立失敗, 建構期恰一則事件, 不於目標處建立資料夾', async function() {
         assert.deepEqual(errs.dangling.length, 1)
         assert.deepEqual(errs.dangling[0].startsWith('create pathUploadTemp['), true, errs.dangling[0])
         assert.deepEqual(fs.existsSync(path.join(fdRoot, 'gone')), false)
+    })
+
+    it('暫存夾為既有之檔案: 建構期恰一則事件, 訊息為使用端所給之原字串(相對路徑者不改為絕對路徑)與原因, 該檔不變', async function() {
+        let fp = path.join(web, 'sub', 'a b.txt')
+        let given = `./${path.relative(process.cwd(), fp)}`
+        let s0 = fs.readFileSync(fp, 'utf8')
+        await ws.dangling.stop()
+        await mk('dangling', given, { useInert: false })
+        assert.deepEqual(errs.dangling, [`create pathUploadTemp[${given}] error: invalid fd: must be a folder or not exist`])
+        assert.deepEqual(fs.readFileSync(fp, 'utf8'), s0)
     })
 
 })

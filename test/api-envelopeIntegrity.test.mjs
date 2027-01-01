@@ -142,6 +142,27 @@ describe('api-envelopeIntegrity', function() {
         assert.strict.deepEqual(errs, []) //伺服器未被觸發
     })
 
+    it('client 之 download 送出不可序列化之 fileId 時: 提早拒絕, 原因為固定文字(不含輸入之屬性名與 toJSON 所拋之文字), 恰一則事件', async function() {
+        this.timeout(20000)
+        let loop = { nameOfProp: {} }
+        loop.nameOfProp.self = loop
+        let bad = {
+            toJSON: () => {
+                throw new Error('text of toJSON')
+            },
+        }
+        errs = []
+        for (let fileId of [1n, { id: 1n }, loop, bad]) {
+            let wo = new WConverhpClient({ url: `http://127.0.0.1:${port}`, apiName: 'api', getToken: () => 'token-for-test', retryDownload: 0, timeout: 10000, funLog: () => {} })
+            let cerrs = []
+            wo.on('error', (e) => cerrs.push(e))
+            let r = await wo.download(fileId, () => {}, { fdDownload: './test/_tmp/api-envelopeIntegrity-dl' }).then((v) => ({ resolve: v }), (e) => ({ reject: e }))
+            let msg = 'input can not be serialized: invalid v: must be serializable to JSON'
+            assert.strict.deepEqual([r, cerrs], [{ reject: msg }, [msg]])
+        }
+        assert.strict.deepEqual(errs, []) //伺服器未被觸發
+    })
+
     it('client 收到損毀封包時須以可辨識之訊息拒絕(而非與「伺服器回空物件」混為一談)', async function() {
         this.timeout(20000)
         //以 execute 走正常路徑取得對照: 此處直接驗 client 對壞位元組之處置由 u8arr2obj 嚴格模式判定

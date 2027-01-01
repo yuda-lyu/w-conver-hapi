@@ -29,15 +29,16 @@ import isPathInside from 'wsemi/src/isPathInside.mjs'
 import genID from 'wsemi/src/genID.mjs'
 import chkPath from 'wsemi/src/chkPath.mjs'
 import pickDiagOpt from 'wsemi/src/pickDiagOpt.mjs'
-import sanitizeFilename from './sanitizeFilename.mjs'
+import sanitizeFileName from 'wsemi/src/sanitizeFileName.mjs'
+import isCallbackFun from 'wsemi/src/isCallbackFun.mjs'
+import isAbortSignal from 'wsemi/src/isAbortSignal.mjs'
+import isHttpUrl from 'wsemi/src/isHttpUrl.mjs'
+import chkOrmStr from 'wsemi/src/chkOrmStr.mjs'
+import o2j from 'wsemi/src/o2j.mjs'
 import retryDelay from './retryDelay.mjs'
 import retryOnBusy from './retryOnBusy.mjs'
 import encodeStrict from './encodeStrict.mjs'
-import isCallbackFun from './isCallbackFun.mjs'
-import wAbortScope from './abortScope.mjs'
-
-
-let { isAbortSignal, genAbortScope } = wAbortScope
+import genAbortScope from './genAbortScope.mjs'
 
 
 /**
@@ -82,8 +83,8 @@ function normalizeUploadInput(v) {
 
 
 //decodeFilenameFromHeader, /dw 之協定解碼: Content-Disposition 之 filename="<base64>" → 還原 → 淨化
-//why 與落檔分開(B 卷 §③-3.5): 解碼是協定, 落檔是 I/O; 混在一起使 'unknow' 拼字錯藏了多輪(N12)。取不到者為 unknown(b642str('unknown') 為空字串, 再經 sanitizeFilename 回 unknown, 行為自洽)
-//淨化(sanitizeFilename): 檔名來自伺服器不可信, 只取最末路徑段並去除非法字元(含可逸出之 Windows 磁碟機相對路徑 C:x)與保留裝置名 ——
+//why 與落檔分開(B 卷 §③-3.5): 解碼是協定, 落檔是 I/O; 混在一起使 'unknow' 拼字錯藏了多輪(N12)。取不到者為 unknown(b642str('unknown') 為空字串, 再經 sanitizeFileName 回 unknown, 行為自洽)
+//淨化(wsemi 之 sanitizeFileName): 檔名來自伺服器不可信, 只取最末路徑段並去除非法字元(含可逸出之 Windows 磁碟機相對路徑 C:x)與保留裝置名 ——
 //本值由套件自己拿去 path.resolve 落地, 故就地淨化(帳本 R19: 誰要拿它做危險操作, 誰處理; 只轉交者不得改寫)
 function decodeFilenameFromHeader(contentDisposition) {
     let fn = 'unknown'
@@ -92,7 +93,7 @@ function decodeFilenameFromHeader(contentDisposition) {
         fn = matches ? matches[1] : 'unknown'
     }
     catch (err) {}
-    return sanitizeFilename(b642str(fn)) //headers內對中文支援度不佳須用base64傳, 此處解析提取後須反轉
+    return sanitizeFileName(b642str(fn)) //headers內對中文支援度不佳須用base64傳, 此處解析提取後須反轉
 }
 
 //drainResponse, 離開 downloadStream 前排空對端串流: nodejs 之 responseType:'stream' 時 res.data 為 IncomingMessage, 未消費之回應會使該 socket 於 keep-alive 下直到伺服器 keepAliveTimeout 才釋放,
@@ -115,7 +116,8 @@ function drainResponse(res) {
 //scope 為本呼叫之中止範圍(ctx.scope, 帳本 R27): 已中止者不建檔; 建檔後中止者於 abort() 之同步期間即關閉寫入並刪除暫存檔; 改名前中止者不改名, 等待占用解除中之中止當下即結束等待
 //why 不只靠 pipeline 之錯誤分支刪: 該分支於串流銷毀、寫入 fd 關閉之後才執行(run02 實測: 拒絕當下 10/10 仍在, setImmediate 後才刪), 呼叫端於拒絕時即看得到暫存檔 ——
 //故已中止者不建檔、建檔後之中止當下刪除, 其後錯誤分支不再刪。建檔前之判斷與建檔、註冊之間皆為同步執行, 中止無從插入
-async function saveStreamToFile(streamRecv, fdDownload, filename, scope) {
+//fdGiven, 使用端所給之原字串, 只用於錯誤訊息(帳本 R43)
+async function saveStreamToFile(streamRecv, fdDownload, filename, scope, fdGiven) {
     let cImPath = 'path'
     let cImFs = 'fs'
     let cImStream = 'stream'
@@ -129,7 +131,16 @@ async function saveStreamToFile(streamRecv, fdDownload, filename, scope) {
     }
 
     //fdDownload, 只有nodejs下載才使用fdDownload
-    fs.mkdirSync(fdDownload, { recursive: true }) //須使用mkdirSync, 不要用fsIsFolder與fsCreateFolder避免編譯
+    try {
+        fs.mkdirSync(fdDownload, { recursive: true }) //須使用mkdirSync, 不要用fsIsFolder與fsCreateFolder避免編譯
+    }
+    catch (err) {
+        //訊息內之路徑還原為使用端所給者: 絕對路徑係本套件所轉, 不是使用端所給。Windows 之 nodejs 於訊息恆寫絕對路徑, 維持原樣
+        if (path.sep !== '/') {
+            throw err
+        }
+        throw Object.assign(new Error(getErrorMessage(err).replace(`'${fdDownload}'`, () => `'${fdGiven}'`)), { code: err.code })
+    }
 
     //fdReal, 以realpath正規化基準資料夾, 消除符號連結造成之路徑歧異(OWASP: 先正規化再做邊界判定)
     let fdReal = fs.realpathSync(fdDownload)
@@ -249,18 +260,6 @@ function classifyFailure(res) {
 }
 
 
-//isWellFormed, 字串是否不含孤立代理對; 以 encodeURIComponent 是否拋錯判定(其唯一之拋錯原因), 不依賴較新之 String.prototype.isWellFormed
-function isWellFormed(s) {
-    try {
-        encodeURIComponent(s)
-        return true
-    }
-    catch (err) {
-        return false
-    }
-}
-
-
 //isHeaderToken, 字串是否只含可放入 HTTP 標頭之字元: 定位、0x20～0x7E、0x80～0xFF; 其餘(控制字元、大於 0xFF 者, 含孤立代理對)由 axios 自標頭移除而不報錯, 送達者為另一個值
 function isHeaderToken(s) {
     return /^[\t\x20-\x7e\x80-\xff]*$/.test(s)
@@ -269,6 +268,12 @@ function isHeaderToken(s) {
 
 //msgUrl, opt.url 有給而無效之固定訊息, 不含所給之值(網址可帶憑證)
 let msgUrl = 'invalid opt.url: must be an http: or https: URL string without a query or fragment'
+
+
+//getPageUrl, 瀏覽器內相對網址之基底: 前者為瀏覽器解析相對網址所用者, Web Worker 只有後者; 沒有頁面網址之環境(nodejs)為 undefined
+function getPageUrl() {
+    return get(globalThis, 'document.baseURI') || get(globalThis, 'location.href')
+}
 
 
 /**
@@ -281,7 +286,7 @@ let msgUrl = 'invalid opt.url: must be an http: or https: URL string without a q
  * @returns {URL|null} 回傳剖析結果, 無法剖析者回傳null
  */
 function parseUrl(s) {
-    let base = get(globalThis, 'document.baseURI') || get(globalThis, 'location.href') //前者為瀏覽器解析相對網址之基底, Web Worker 只有後者
+    let base = getPageUrl()
     try {
         if (base) {
             base = new URL(base)
@@ -305,8 +310,9 @@ function hasUserInfo(u) {
 /**
  * 判定值是否可作為伺服器網址(opt.url)
  *
- * 須為去除頭尾空白後不含空白與控制字元、不含查詢(?)與片段(#)之字串(API 路徑接於其後, 含查詢或片段者組出之網址必錯), 且可剖析為 http 或 https 之網址
- * 瀏覽器內可給相對網址(見 parseUrl)
+ * 須為去除頭尾空白後不含空白與控制字元、不含查詢(?)與片段(#)之字串(API 路徑接於其後, 含查詢或片段者組出之網址必錯), 且為 http 或 https 之網址
+ * 瀏覽器內可給相對網址(見 getPageUrl)
+ * 網址之形式由 wsemi 之 isHttpUrl 判定, 不以 new URL 可否剖析為準: 協定之後不是恰兩個斜線者(如 'http:a.com')由 new URL 依有無基底解為不同之主機, 瀏覽器內即連到頁面所在之主機
  *
  * @param {*} v 輸入任意值
  * @returns {Boolean} 回傳是否可用
@@ -316,11 +322,7 @@ function isUsableUrl(v) {
         return false
     }
     let s = v.trim()
-    if (s === '' || /[\s\p{Cc}?#]/u.test(s)) {
-        return false
-    }
-    let u = parseUrl(s)
-    return u !== null && (u.protocol === 'http:' || u.protocol === 'https:')
+    return !/[\p{Cc}?#]/u.test(s) && isHttpUrl(s, { base: getPageUrl() }) //isHttpUrl 不擋 U+0080～U+009F 之控制字元, 故另查
 }
 
 
@@ -329,7 +331,7 @@ function isUsableUrl(v) {
  *
  * @class
  * @param {Object} opt 輸入設定參數物件
- * @param {String} [opt.url='http://localhost:8080'] 輸入Hapi伺服器網址，預設為'http://localhost:8080'。未給(undefined或null)時取預設；有給但無效(非字串、空字串、只含空白、不是http:或https:之網址、帶有查詢字串或片段)時於建構當下同步拋錯，訊息為固定文字而不含所給之值，不會改連預設網址。網址不得含帳號或密碼，含者亦同步拋錯。前後之空白會去除，可帶路徑；於瀏覽器亦可給相對於目前頁面之路徑(如'/sub')，於nodejs須為完整網址
+ * @param {String} [opt.url='http://localhost:8080'] 輸入Hapi伺服器網址，預設為'http://localhost:8080'。未給(undefined或null)時取預設；有給但無效(非字串、空字串、只含空白、不是http:或https:之網址、協定之後不是恰兩個斜線、帶有查詢字串或片段)時於建構當下同步拋錯，訊息為固定文字而不含所給之值，不會改連預設網址。網址不得含帳號或密碼，含者亦同步拋錯。前後之空白會去除，可帶路徑；於瀏覽器亦可給相對於目前頁面之路徑(如'/sub')，於nodejs須為完整網址
  * @param {String} [opt.apiName='api'] 輸入API名稱字串，預設'api'。不得使組成之網址指向opt.url以外之主機(瀏覽器內opt.url為'/'而apiName以'/'起首者)，否則於建構當下同步拋錯，訊息為固定文字
  * @param {Function} [opt.getToken=()=>''] 輸入取得使用者token的回調函數，可為sync或async函數，預設()=>''。未給或給予非函數者一律視為不帶token(每次請求送出空token，不另發事件)，伺服器端之verifyConn若要求token即以permission denied拒絕；async generator函數(async function*，呼叫只回傳AsyncGenerator物件)與讀取即拋錯之值(如已撤銷之Proxy、讀Symbol.toStringTag即拋之函數)亦屬非函數，不會被呼叫。可回傳字串、promise或thenable(一律await)；回undefined或null(含promise或thenable解出者)視為未帶token(送出空token，不送字面之undefined)。拋錯或reject之值不論形狀(含形似取消、形似413者與惡意值)一律為該次嘗試之失敗，照常重試且每次一則error事件，最終以原值拒絕(Error者為其訊息)。回傳之字串只能含可放入HTTP標頭之字元：定位(tab)、0x20至0x7E(可見之ASCII字元與空白)、0x80至0xFF；含其他字元者(換行等控制字元、中文、表情符號、不成對之代理字元)亦為該次嘗試之失敗，不送出，須放入此類內容者請先編碼(如encodeURIComponent)。結尾之空白與定位於傳輸時會被去除。**每一次請求嘗試各呼叫一次**(含重試，故一次execute為1+retryMain次)，使重試帶當下之token；瀏覽器下載管理器路徑(downloadByManager=true)於取檔名之請求外，另於導覽至下載網址前再呼叫一次，故為(1+retryDownload)+1次(該次拋錯時download以錯誤拒絕並發一則error事件；此時伺服器已因取檔名之請求觸發過一次download事件而沒有下載發生)；快取與否由應用端自行決定。所回之Promise逾tokenTimeoutMs仍未落定者視同拋錯
  * @param {Integer} [opt.tokenTimeoutMs=10000] 輸入每次等候getToken所回傳Promise之時限正整數，單位ms，須為1至2147483647，數字字串亦可，無效時取預設，預設10000。逾時者該次嘗試以'getToken timeout'失敗，照常重試且每次一則error事件，其後才得到之token不使用。只限取得token，不限請求本身之時間(見timeout)；同步執行中之函數無法中斷，不受此限；沒有停用之寫法，取得token需較久者請調大
@@ -553,7 +555,7 @@ function WConverhpClient(opt) {
     let genCallCtx = (scope) => {
         let ctx = {}
 
-        //scope, 本呼叫之中止範圍(見 src/abortScope.mjs)
+        //scope, 本呼叫之中止範圍(見 src/genAbortScope.mjs)
         ctx.scope = scope
 
         //emit, 本呼叫之 error 事件出口
@@ -828,16 +830,15 @@ function WConverhpClient(opt) {
                 'Content-Type': 'application/json',
             }
 
-            //JSON.stringify 須在 try 內: 呼叫端之 fileId 等含 BigInt 或循環參照時會拋, 原本於 try 外而以原生 TypeError 拒絕且 0 則事件,
-            //同形狀之 execute 則為明確訊息 + 1 則(實測第十輪 A10); 屬 client 自身參數決定之失敗, 不進重試
-            try {
-                dd = JSON.stringify(pkg)
-            }
-            catch (err) {
-                let msg = `input can not be serialized: ${getErrorMessage(err)}`
+            //呼叫端之 fileId 等可含 BigInt 或循環參照而無法序列化, 須與同形狀之 execute 同為明確訊息 + 1 則(實測第十輪 A10); 屬 client 自身參數決定之失敗, 不進重試
+            //原因取 wsemi 之固定文字而非原生錯誤之訊息: 後者可含輸入之屬性名, 或由輸入之 toJSON、getter 任意給定
+            let rs = o2j(pkg, false, { returnWithStateAndMsg: true })
+            if (rs.state !== 'success') {
+                let msg = `input can not be serialized: ${rs.msg}`
                 ctx.emit('error', msg)
                 return Promise.reject(msg)
             }
+            dd = rs.msg
         }
         // console.log('dd', dd)
 
@@ -899,7 +900,7 @@ function WConverhpClient(opt) {
 
             //nodejs, 落檔(見 saveStreamToFile); 任何失敗皆先排空對端串流再向外拋(進入 send 之重試: 傳輸不穩須重試, 前提是失敗要被偵測到)
             try {
-                return await saveStreamToFile(streamRecv, get(opt, 'fdDownload', ''), filename, ctx.scope)
+                return await saveStreamToFile(streamRecv, get(opt, 'fdDownload', ''), filename, ctx.scope, get(opt, 'fdGiven', ''))
             }
             catch (err) {
                 drainResponse(res)
@@ -1054,7 +1055,7 @@ function WConverhpClient(opt) {
             let r = await attempt()
             // console.log('r', r)
 
-            //while, 退避曲線見src/retryBackoff.mjs(其自有封頂, 使延遲不隨retry次數無界成長)
+            //while, 退避曲線見src/retryDelay.mjs(其自有封頂, 使延遲不隨retry次數無界成長)
             let n = 0
             while (r.state === 'error') {
 
@@ -1676,15 +1677,24 @@ function WConverhpClient(opt) {
         //而該處位於send之重試鏈內, 於是要重試retryDownload次(預設2, 含1.0s與1.78s退避)才失敗, 且訊息為ENOENT ——
         //呼叫端不會知道是自己沒給參數。本錯誤僅由client自身參數決定, 屬「可證明不需重試」, 於入口終止不進重試鏈
         //(同帳本R9: 公開方法之選用參數, 凡有直接使用之處, 該處須自行補預設或檢核; 原僅盤點cbProgress)
-        if (chkPath(get(opt, 'fdDownload', ''), 'fdDownload', { nonBlank: true }) !== '') {
+        let fdDownload = get(opt, 'fdDownload', '')
+        if (chkPath(fdDownload, 'fdDownload', { nonBlank: true }) !== '') {
             let msg = `invalid fdDownload for download in nodejs`
             ctx.emit('error', msg)
             return Promise.reject(msg)
         }
 
+        //相對路徑於呼叫當下定案(帳本 R43): 落檔於收到回應之後, 期間使用端切換工作目錄(process.chdir)者, 原本即寫入另一個資料夾並取代其中之同名檔
+        //path 以 process.getBuiltinModule 同步取得: 動態 import 為非同步, 取得時工作目錄可已切換; 沒有該函數之執行環境(Node 20.16、22.3 以前)維持原值
+        let fdGiven = fdDownload
+        try {
+            fdDownload = globalThis.process.getBuiltinModule('path').resolve(fdDownload)
+        }
+        catch (err) {}
+
         //send download, 中止時 axios 銷毀串流回應; 暫存檔由 saveStreamToFile 於 abort() 之同步期間即刪除(見其說明)
         let msg = { fileId }
-        let resMg = await send(ctx, 'download', msg, { ...opt, dataType: 'json', retry: retryDownload, cbProgress })
+        let resMg = await send(ctx, 'download', msg, { ...opt, fdDownload, fdGiven, dataType: 'json', retry: retryDownload, cbProgress })
         // console.log('resMg', resMg)
 
         return resMg
@@ -1784,7 +1794,7 @@ function WConverhpClient(opt) {
      * @param {*} fileId 輸入檔案識別值,為字串而含不成對之代理字元(不能以UTF-8表示)者入口拒絕並發一則error事件(不重試)
      * @param {Function} [cbProgress] 輸入進度回呼函數,傳入{prog,p,m};瀏覽器以下載管理器下載時不使用。同步拋錯或回傳之Promise遭拒絕者只發首次一則error事件而不影響下載結果,不等候該Promise;中止後不再被呼叫。非函數、async generator函數與讀取即拋錯之值視為未給(不呼叫、不另發事件)
      * @param {Object} [opt={}] 輸入設定物件,預設{}
-     * @param {String} [opt.fdDownload] 輸入nodejs下載之落地資料夾字串,nodejs必填,未給或無效(非字串、空字串、只含空白、含NUL字元)即入口拒絕並發一則error事件(不重試)。下載先寫入此資料夾內之暫存檔w-conver-hapi-<隨機識別>.tmp,收妥後才改名為正式檔名:已有同名檔者於失敗或中止時內容不變;同名檔正被他行程開著(Windows)時有限重試改名,仍不成即拒絕,不改寫該檔;同名之既有項目為資料夾或連結者拒絕
+     * @param {String} [opt.fdDownload] 輸入nodejs下載之落地資料夾字串,nodejs必填,未給或無效(非字串、空字串、只含空白、含NUL字元)即入口拒絕並發一則error事件(不重試)。相對路徑以呼叫download當下之工作目錄為準,其後切換工作目錄(process.chdir)者不受影響(Node.js 20.16、22.3以前者除外)。下載先寫入此資料夾內之暫存檔w-conver-hapi-<隨機識別>.tmp,收妥後才改名為正式檔名:已有同名檔者於失敗或中止時內容不變;同名檔正被他行程開著(Windows)時有限重試改名,仍不成即拒絕,不改寫該檔;同名之既有項目為資料夾或連結者拒絕
      * @param {Boolean} [opt.downloadByManager=true] 輸入瀏覽器是否交由瀏覽器之下載管理器下載布林值,預設true
      * @param {AbortSignal} [opt.signal] 輸入中止訊號,中止即以signal.reason拒絕本次下載;nodejs之暫存檔於abort()之同步期間即刪除(拒絕時已不存在,其後立即重新下載同一檔不受影響;既有之同名檔不變),尚未開始寫檔者不再建檔;瀏覽器以下載管理器下載時,交給瀏覽器之後即不可中止(之前之取檔名與取token可中止)。詳見建構函數之@returns
      * @returns {Promise} 回傳Promise,resolve於nodejs為落地之絕對路徑、於瀏覽器為{filename,bb}或交給下載管理器之檔名,reject為錯誤訊息、伺服器之錯誤值或中止時之signal.reason
@@ -1802,7 +1812,7 @@ function WConverhpClient(opt) {
         return ctx.run(() => {
 
             //check, 字串之 fileId 含孤立代理對者於送出前即拒絕, 各環境一致: 瀏覽器之下載管理器路徑須把它放入網址, 編碼會拋錯
-            if (isestr(fileId) && !isWellFormed(fileId)) {
+            if (isestr(fileId) && chkOrmStr(fileId, { nul: false }) !== null) {
                 let msg = 'invalid fileId: must be a well-formed string'
                 ctx.emit('error', msg)
                 return Promise.reject(msg)
